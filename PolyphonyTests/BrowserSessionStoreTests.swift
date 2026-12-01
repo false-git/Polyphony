@@ -64,20 +64,10 @@ final class BrowserSessionStoreTests: XCTestCase {
         let lastURLStore = BrowserLastURLStore(defaults: defaults)
         let store = BrowserSessionStore(lastURLStore: lastURLStore)
         let id = UUID()
-        let firstTitle = expectation(description: "first title")
-        let secondTitle = expectation(description: "changed title")
-        var sawFirst = false
-        var sawSecond = false
+        var titles: [String?] = []
 
         store.setTitleChangeHandler { _, title in
-            if title == "First", !sawFirst {
-                sawFirst = true
-                firstTitle.fulfill()
-            }
-            if title == "Second", !sawSecond {
-                sawSecond = true
-                secondTitle.fulfill()
-            }
+            titles.append(title)
         }
 
         let session = store.session(for: id)
@@ -86,12 +76,28 @@ final class BrowserSessionStoreTests: XCTestCase {
             baseURL: URL(string: "https://example.com/")!
         )
 
-        await fulfillment(of: [firstTitle], timeout: 5)
+        let sawFirst = await waitUntil { session.model.pageTitle == "First" }
+        XCTAssertTrue(sawFirst)
         XCTAssertEqual(session.model.pageTitle, "First")
 
         try await session.model.webView.evaluateJavaScript("document.title = 'Second'")
-        await fulfillment(of: [secondTitle], timeout: 5)
+        let sawSecond = await waitUntil { session.model.pageTitle == "Second" }
+        XCTAssertTrue(sawSecond)
         XCTAssertEqual(session.model.pageTitle, "Second")
+        XCTAssertTrue(titles.contains("First"))
+        XCTAssertTrue(titles.contains("Second"))
+    }
+
+    private func waitUntil(
+        timeout: TimeInterval = 5,
+        _ condition: @escaping @MainActor () -> Bool
+    ) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return condition()
     }
 
     func testRecreateSessionKeepsURLAndCreatesNewModel() {

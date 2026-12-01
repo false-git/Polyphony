@@ -1,8 +1,8 @@
 # Polyphony 仕様書（SPEC）
 
 - 作成日：2026-11-30
-- 更新：2026-12-01 v0.18（タブ追加UI、ブラウザタブの Enter 改行、ページタイトル表示）
-- 状態：**M4-3 実装完了**（タブ追加UI・ブラウザタブの Enter 改行・ページタイトル表示。GUI の実操作はユーザー確認待ち）
+- 更新：2026-12-01 v0.19（contenteditable の Enter 改行、タイトル監視テストの安定化）
+- 状態：**M4-4 実装完了**（contenteditable の Enter 改行とタイトル監視テストの安定化。GUI の実操作はユーザー確認待ち）
 - 概要：Muse（muse.ai）の複数アカウントを、1つの macOS アプリ内で**分離して**使い分ける。同じウィンドウに通常のブラウザタブも置ける。複数ブラウザのプロファイル切替の代替。
 
 ---
@@ -67,7 +67,6 @@ Polyphony は、**アカウントごとに独立した WebKit のデータスト
 - ブックマーク、閲覧履歴の一覧、ダウンロード管理、検索エンジン連携
 - ブラウザタブの共有データ（default ストア）を削除する UI
 - アカウントとブラウザタブの間での Cookie・localStorage の共有・移行
-- `contenteditable` のリッチテキスト入力への介入（M3 では通常の `textarea` のみを対象）
 - Enter / Ctrl+Enter のキーバインドを利用者が変更する設定
 - 配布・署名・公証、App Sandbox、Mac App Store 対応、iOS/iPadOS 対応
 - 自動更新（Sparkle 等）
@@ -112,7 +111,7 @@ Polyphony は、**アカウントごとに独立した WebKit のデータスト
 | F-13 | ウィンドウ復元 | ウィンドウのサイズ・位置を復元する | 推奨 |
 | F-14 | アクセシビリティ | VoiceOver ラベル、キーボードのみでの操作 | 必須 |
 | F-15 | テキスト入力の改行・送信 | Muse の textarea で Enter は改行、Ctrl+Enter は送信する。IME 変換中とログイン欄は対象外 | 必須 |
-| F-16 | Enter改行スイッチ | タブバー左のスイッチで Enter 改行を ON/OFF する。Muse アカウントとブラウザタブの textarea に適用し、OFF では Web 既定。ロケーションバーは対象外 | 必須 |
+| F-16 | Enter改行スイッチ | タブバー左のスイッチで Enter 改行を ON/OFF する。Muse アカウントとブラウザタブの textarea / contenteditable に適用し、OFF では Web 既定。ロケーションバーは対象外 | 必須 |
 | F-17 | アカウントタブ並べ替え | アカウントタブのドラッグで順序を変更し、順序を永続化する。ブラウザタブは並べ替えない | 必須 |
 | F-18 | ブラウザタブ | `WKWebsiteDataStore.default()` を共有するブラウザタブを追加・選択・閉じる | 必須 |
 | F-19 | ロケーションバー | URL 入力、Enter で移動、戻る・進む・再読み込み | 必須 |
@@ -215,16 +214,16 @@ Polyphony は、**アカウントごとに独立した WebKit のデータスト
 - ロケーションバーは戻る・進む・再読み込みと読み込みインジケータを持つ。
 - ブラウザタブ内の `http`/`https` 遷移はホストを問わず同じタブで開く。新しいウィンドウ要求も同じタブで開く。
 - ブラウザタブでは `http`/`https`、`about:blank`、および元 URL が `http`/`https` の `blob:` を許可し、それ以外のスキームを拒否する。
-- ブラウザタブにも Enter / Ctrl+Enter スクリプトを注入する。ホストを問わず通常の `textarea` に適用し、ログイン入力欄と認証パスは除外する。ロケーションバーの Enter は SwiftUI 側の入力欄であり対象外。
+- ブラウザタブにも Enter / Ctrl+Enter スクリプトを注入する。ホストを問わず通常の `textarea` と `contenteditable`（`role=textbox` 相当）に適用し、ログイン入力欄と認証パスは除外する。ロケーションバーの Enter は SwiftUI 側の入力欄であり対象外。
 - ブラウザタブを閉じても `WKWebsiteDataStore.default()` の Cookie 等は削除しない。閉じる操作はタブと最終 URL だけを破棄する。
 - 各ブラウザタブに × ボタンを置き、クリックで閉じる。閉じた後の選択は次のブラウザタブ、なければアカウントへフォールバックする。
 - ロケーションバー右端の + で新しいブラウザタブを追加する。
 - ブラウザタブの右クリックメニューに「タブを再読み込み（WebView 再生成）」を置く。URL を維持したまま WKWebView を作り直す。WebKit のページ状態が固まった場合のアプリ内リカバリに使う。
 - ブックマーク、履歴一覧、ダウンロード管理、検索エンジン連携は非スコープ。
 
-### 4.9 テキストエリアの Enter / Ctrl+Enter
+### 4.9 テキストエリアと contenteditable の Enter / Ctrl+Enter
 
-- 対象は Muse アカウントタブとブラウザタブの通常の `textarea`。ログイン画面の入力欄（`input`）には適用しない。
+- 対象は Muse アカウントタブとブラウザタブの通常の `textarea` と `contenteditable`（`role=textbox` 相当）。ログイン画面の入力欄（`input`、認証用 `contenteditable`）には適用しない。
 - タブバー左の「Enterで改行」スイッチで ON/OFF する。既定は ON。Muse アカウントタブとブラウザタブの両方に適用する。
   - ON：Enter は改行、Ctrl+Enter は送信。
   - OFF：アプリ独自のキー処理をせず、Web 既定（サイトの Enter 送信など）に任せる。
@@ -234,11 +233,13 @@ Polyphony は、**アカウントごとに独立した WebKit のデータスト
 - IME 変換中（`KeyboardEvent.isComposing` が true、または `keyCode === 229`）は何もしない。
 - 送信は、送信ボタンの `click` を優先する。ボタンが見つからない場合のみ、合成の Enter イベントで送信を試みる。二重送信を避ける。
 - サイト側が素の Enter で送信する実装を持っている場合でも、改行を優先する。そのためにサイトの keydown ハンドラを止める必要がある場合は、改行の挿入方法をスパイクで確認する。
-- `contenteditable` やリッチテキスト入力は対象外。Muse の入力要素が `textarea` であることは 2026-12-01 にユーザーが確認した。`contenteditable` だった場合は実装せず仕様変更として扱う。
+- `contenteditable` は対象に含める。サイト独自のエディタが `execCommand` を妨げる場合は Range で `<br>` を挿入する。`contenteditable` の DOM 構造はサイト依存のため、入力が壊れる場合は仕様変更として報告する。
 - 注入は `WKUserScript` をメインフレームに限定し、`document` の keydown を capture で処理する。DOM は SPA で変化するため、固定の要素 ID に依存しない。
 - M3-5a ではローカル HTML で Enter 改行・Ctrl+Enter 送信・IME・ログイン欄除外・合成 Enter を検証した。2026-12-01 にユーザーが実 Muse で Enter=改行、Ctrl+Enter=送信、ON/OFF スイッチを含めて確認した。
 - **サイト変更で壊れるリスク**：Muse の DOM・送信ボタン・イベント処理が変わると、改行や送信が効かなくなる、または誤送信する可能性がある。実 DOM は 2026-12-01 にユーザーが確認済み。サイト変更時は再確認し、安定した識別方法がない場合は実装を保留して報告する。
-- ブラウザタブではホストを問わず `textarea` に適用するが、ログイン入力欄と認証パスは除外する。ロケーションバーの Enter には影響しない。
+- ブラウザタブではホストを問わず `textarea` と `contenteditable` に適用するが、ログイン入力欄と認証パスは除外する。ロケーションバーの Enter には影響しない。
+- `contenteditable` の Enter は `document.execCommand("insertLineBreak")` を使い、変化しない場合は Range で `<br>` を挿入して `input` イベントを発火する。Ctrl+Enter は送信ボタンの click、なければ合成 Enter で送信する。
+- 既存の `textarea` の Enter 改行・Ctrl+Enter 送信の挙動は変更しない。
 
 ## 5. 画面・操作
 
@@ -413,7 +414,7 @@ Polyphony は、**アカウントごとに独立した WebKit のデータスト
 | 保守性 | ローカルリリース | `release.sh` で Universal 2・未署名のアプリを `INSTALL_DIR` へ退避付きで配置。失敗時ロールバック、derivedData 削除（AC 外の運用要件） |
 | 保守性 | 遷移ポリシーに単体テストがある | `xcodebuild test`（M1、M4 で外部リンク意図と blob: を追加） |
 | 外観 | ブラウザタブの表示名 | Web ページの title。空は「ブラウザ N」、長い場合は末尾省略。title 変更に追随 | `BrowserTabStoreTests` とタイトル監視テスト。GUI 確認はユーザー確認待ち |
-| 互換性 | ブラウザタブの textarea | Enter 改行 / Ctrl+Enter 送信。ロケーションバーは対象外 | `MuseTextInputScriptTests` / `BrowserSessionStoreTests` |
+| 互換性 | ブラウザタブの textarea / contenteditable | Enter 改行 / Ctrl+Enter 送信。ログイン・認証系とロケーションバーは対象外 | `MuseTextInputScriptTests` / `BrowserSessionStoreTests` |
 | 外観 | アカウントタブとブラウザタブの上部バーの高さ | 36pt で統一。タブ切替時の移動がないことを GUI で確認（ユーザー確認待ち） |
 | 互換性 | Muse スペースの blob: サブフレーム | `URLPolicyTests` で許可。実スペースの表示はユーザー確認待ち |
 | 信頼性 | ブラウザタブの WebView 再生成 | `BrowserSessionStoreTests`。GUI 操作はユーザー確認待ち |
@@ -441,7 +442,7 @@ M4-2 追加修正（2026-12-01）では、上部バー高さの統一、起動�
 
 AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを含む）と AC-17（タブのドラッグ並べ替え）は 2026-12-01 にユーザーが確認した。
 
-未確認：VoiceOver の実読み上げ（AC-10）、サインアウト独立性（AC-04）、実アカウント削除（AC-05）、⌘3〜⌘5（AC-06）、5 アカウント時メモリ、外部リンク実クリック（AC-08）。実画面でのページ復元（AC-07）も未確認。AC-23〜AC-27 の GUI 操作（上部バー高さ、+ / ×、Muse スペース表示、WebView 再生成、ブラウザタブのタイトル表示）もユーザー確認待ち。実アカウントの削除・サインアウト・実メッセージ送信は行っていない。
+未確認：VoiceOver の実読み上げ（AC-10）、サインアウト独立性（AC-04）、実アカウント削除（AC-05）、⌘3〜⌘5（AC-06）、5 アカウント時メモリ、外部リンク実クリック（AC-08）。実画面でのページ復元（AC-07）も未確認。AC-23〜AC-28 の GUI 操作（上部バー高さ、+ / ×、Muse スペース表示、WebView 再生成、ブラウザタブのタイトル表示、contenteditable 入力）もユーザー確認待ち。実アカウントの削除・サインアウト・実メッセージ送信は行っていない。
 
 1. **AC-01** `xcodegen generate && xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -configuration Debug -derivedDataPath .build build` が成功し、`xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -destination 'platform=macOS' -derivedDataPath .build test` が成功する。
 2. **AC-02** 初回起動時、アカウントが 0 件なら「アカウント 1」が作成され、Muse のログイン画面が表示される。
@@ -470,6 +471,7 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
 25. **AC-25** Muse のスペースが `blob:` サブフレームを使う場合も読み込める。許可ドメイン外の blob は拒否される。
 26. **AC-26** ブラウザタブの右クリックから WebView を再生成して再読み込みでき、URL が維持される。Telegram の QR が表示されない状態は、アプリ再起動またはこの再生成で復旧できる。外部ブラウザへは飛ばさない。
 27. **AC-27** ブラウザタブの表示名が Web ページの title になり、title の変更に追随する。title が空なら「ブラウザ N」、長い場合はタブ内で末尾が省略表示される。
+28. **AC-28** ブラウザタブの `contenteditable`（`role=textbox` 相当）で Enter は改行、Ctrl+Enter は送信になる。トグル OFF では Web 既定の動作になる。ログイン・認証系の入力欄とロケーションバーは対象外。既存の `textarea` の挙動は変わらない。
 
 ## 11. 決定事項と未決事項
 
@@ -487,7 +489,7 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
 | ブラウザタブの上限 | アカウント 5 件上限には数えない。ブラウザタブ自体の上限は設けない | M4 要件（2026-12-01） |
 | ブラウザタブの復元 | タブ一覧と各タブの最終 URL を UserDefaults に保存 | M4 要件（2026-12-01） |
 | ロケーションバー | スキームなしは `https://` を補完。`http`/`https` のみ。戻る・進む・再読み込み | M4 要件（2026-12-01） |
-| ブラウザタブの Enter スクリプト | ブラウザタブにも Enter / Ctrl+Enter スクリプトを注入する。ログイン欄と認証パスは除外し、ロケーションバーは対象外 | M4-3（2026-12-01） |
+| ブラウザタブの Enter スクリプト | ブラウザタブにも Enter / Ctrl+Enter スクリプトを注入する。textarea と contenteditable に適用し、ログイン欄・認証パス・ロケーションバーは除外 | M4-3 / M4-4（2026-12-01） |
 | ブラウザタブの表示名 | Web ページの title。空なら「ブラウザ N」、長い場合は末尾省略。title を保存し変更に追随 | M4-3（2026-12-01） |
 | タブ追加UI | タブバー右端の + は Muse アカウント追加（5 件時無効）。ブラウザタブはロケーションバー右端の + | M4-3（2026-12-01） |
 | 通信観測 | `nettop` をプロセス別に使い、アプリ本体と WebKit を分ける。SNI は特権が必要なため、逆引きドメイン/IP/ポート/サンプル数まで記録 | M3-3。sudo は使わない |
@@ -555,3 +557,4 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
 | 2026-12-01 | v0.16 | アカウントタブの許可ドメイン外 http/https メインフレーム遷移を、OS 既定ブラウザではなく新しいブラウザタブで開くよう変更。AC-08 を更新 | M4 追加要件（2026-12-01） |
 | 2026-12-01 | v0.17 | 上部バー高さの統一、起動時のブラウザタブ 1 枚、ロケーションバー右端の +、タブの × 閉じる、WebView 再生成、Muse スペースの blob: サブフレーム許可、AC-23〜AC-26 を追加 | M4-2 追加修正（2026-12-01） |
 | 2026-12-01 | v0.18 | タブバー右端の + を Muse アカウント追加に変更。ブラウザタブの Enter 改行、Web ページ title の表示・保存・追随、AC-27 を追加 | M4-3 追加修正（2026-12-01） |
+| 2026-12-01 | v0.19 | contenteditable の Enter 改行・Ctrl+Enter 送信、AC-28 を追加。タイトル監視テストのタイミング依存を解消 | M4-4 レビュー修正（2026-12-01） |

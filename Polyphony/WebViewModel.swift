@@ -218,6 +218,15 @@ final class WebViewModel: NSObject, ObservableObject {
         onTitleChange?(title)
     }
 
+    /// ナビゲーション完了時のフォールバック。WKWebView.title がまだ nil の間に
+    /// タイトル監視スクリプトが先に title を通知しても、その値を消さない。
+    private func updatePageTitleFromNavigation() {
+        guard let raw = webView.title else { return }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        updatePageTitle(trimmed)
+    }
+
     private static let titleObserverScript = """
     (() => {
       if (window.__polyphonyTitleObserverInstalled) return;
@@ -320,7 +329,7 @@ extension WebViewModel: WKNavigationDelegate {
         refreshNavigationState()
         applyEnterNewlineSetting()
         updateCurrentURL(webView.url)
-        updatePageTitle(webView.title)
+        updatePageTitleFromNavigation()
         onURLChange?(webView.url)
     }
 
@@ -329,7 +338,7 @@ extension WebViewModel: WKNavigationDelegate {
         refreshNavigationState()
         applyEnterNewlineSetting()
         updateCurrentURL(webView.url)
-        updatePageTitle(webView.title)
+        updatePageTitleFromNavigation()
         onURLChange?(webView.url)
     }
 
