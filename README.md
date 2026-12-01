@@ -2,6 +2,10 @@
 
 Muse（muse.ai）の複数アカウントを、1 つの macOS アプリ内で分離して使い分けるためのローカルアプリです。
 
+非公式ツールです — Polyphony は Meta とは無関係の、個人による非公式ツールです。「Muse」の名称は、対応するサービスを指すためにのみ使用しています。
+
+Polyphony is an unofficial tool by an individual, not affiliated with or endorsed by Meta. "Muse" is used only to refer to the service it works with.
+
 - macOS 27 以降
 - Swift 6 / SwiftUI + WKWebView
 - Bundle ID: `net.wizard-limit.polyphony`
