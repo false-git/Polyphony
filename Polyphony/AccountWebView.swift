@@ -65,11 +65,11 @@ struct AccountWebView: View {
     }
 }
 
-private struct LoadErrorView: View {
+struct LoadErrorView: View {
     let message: String
     let failedURL: URL?
     let onRetry: () -> Void
-    let onHome: () -> Void
+    let onHome: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 16) {
@@ -97,7 +97,9 @@ private struct LoadErrorView: View {
             HStack {
                 Button("再読み込み", action: onRetry)
                     .keyboardShortcut(.defaultAction)
-                Button("ホーム", action: onHome)
+                if let onHome {
+                    Button("ホーム", action: onHome)
+                }
             }
         }
         .padding(32)

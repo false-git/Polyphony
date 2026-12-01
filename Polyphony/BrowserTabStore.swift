@@ -1,0 +1,120 @@
+import Combine
+import Foundation
+
+struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
+    let id: UUID
+    let createdAt: Date
+}
+
+/// ブラウザタブの一覧と選択状態を UserDefaults に保存する。
+///
+/// ブラウザタブはアカウントの 5 件上限には数えない。初回起動でも自動作成しない。
+final class BrowserTabStore: ObservableObject {
+    enum Key {
+        static let tabs = "polyphony.browserTabs"
+        static let selectedTabID = "polyphony.selectedBrowserTabID"
+        static let unreadableTabsPrefix = "polyphony.browserTabs.unreadable."
+    }
+
+    @Published private(set) var tabs: [BrowserTab] = []
+    @Published private(set) var selectedTabID: UUID?
+
+    private let defaults: UserDefaults
+
+    var currentTab: BrowserTab? {
+        if let selectedTabID,
+           let selected = tabs.first(where: { $0.id == selectedTabID }) {
+            return selected
+        }
+        return tabs.first
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        load()
+    }
+
+    @discardableResult
+    func add() -> BrowserTab {
+        let tab = BrowserTab(id: UUID(), createdAt: Date())
+        tabs.append(tab)
+        selectedTabID = tab.id
+        persist()
+        return tab
+    }
+
+    func select(id: UUID) {
+        guard tabs.contains(where: { $0.id == id }) else { return }
+        guard selectedTabID != id else { return }
+        selectedTabID = id
+        persistSelection()
+    }
+
+    /// タブを閉じる。選択中なら次のタブ、なければ直前のタブへ移る。
+    @discardableResult
+    func remove(id: UUID) -> Bool {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else {
+            return false
+        }
+
+        let wasSelected = selectedTabID == id
+        tabs.remove(at: index)
+
+        if wasSelected {
+            if tabs.isEmpty {
+                selectedTabID = nil
+            } else {
+                selectedTabID = tabs[min(index, tabs.count - 1)].id
+            }
+        }
+
+        persist()
+        return true
+    }
+
+    private func load() {
+        guard let data = defaults.data(forKey: Key.tabs) else {
+            tabs = []
+            selectedTabID = nil
+            return
+        }
+
+        guard let decoded = try? JSONDecoder().decode([BrowserTab].self, from: data) else {
+            defaults.set(data, forKey: Key.unreadableTabsPrefix + UUID().uuidString)
+            tabs = []
+            selectedTabID = nil
+            return
+        }
+
+        tabs = decoded
+
+        if tabs.isEmpty {
+            selectedTabID = nil
+            persistSelection()
+            return
+        }
+
+        if let raw = defaults.string(forKey: Key.selectedTabID),
+           let id = UUID(uuidString: raw),
+           tabs.contains(where: { $0.id == id }) {
+            selectedTabID = id
+        } else {
+            selectedTabID = tabs.first?.id
+            persistSelection()
+        }
+    }
+
+    private func persist() {
+        guard let data = try? JSONEncoder().encode(tabs) else { return }
+        defaults.set(data, forKey: Key.tabs)
+        persistSelection()
+    }
+
+    private func persistSelection() {
+        if let selectedTabID {
+            defaults.set(selectedTabID.uuidString, forKey: Key.selectedTabID)
+        } else {
+            defaults.removeObject(forKey: Key.selectedTabID)
+        }
+    }
+}

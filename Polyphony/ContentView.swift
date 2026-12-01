@@ -4,47 +4,49 @@ import SwiftUI
 
 struct ContentView: View {
     @ObservedObject var store: AccountStore
+    @ObservedObject var browserTabs: BrowserTabStore
+    @ObservedObject var tabSelection: TabSelectionStore
     @ObservedObject var ui: AccountUICoordinator
     @ObservedObject var enterNewlineSetting: EnterNewlineSetting
     @State private var sessionStore = AccountSessionStore()
+    @State private var browserSessionStore = BrowserSessionStore()
     @State private var deletingAccountID: UUID?
     @State private var deletionError: String?
     @State private var didRunMaintenance = false
+    @State private var didRestoreTabSelection = false
     @State private var keyMonitor: Any?
 
     var body: some View {
         VStack(spacing: 0) {
             AccountTabBar(
                 store: store,
+                browserTabs: browserTabs,
                 enterNewlineEnabled: $enterNewlineSetting.isEnabled,
-                onAdd: presentAdd,
+                activeTab: tabSelection.active,
+                onAddAccount: presentAddAccount,
+                onAddBrowserTab: addBrowserTab,
+                onSelectAccount: selectAccount,
+                onSelectBrowserTab: selectBrowserTab,
                 onRename: presentEdit,
-                onDelete: requestDelete
+                onDelete: requestDelete,
+                onCloseBrowserTab: closeBrowserTab
             )
             .disabled(deletingAccountID != nil)
 
             Divider()
 
-            if let account = store.currentAccount {
-                if deletingAccountID == account.id {
-                    DeletingAccountView()
-                } else {
-                    let session = sessionStore.session(for: account.id)
-                    AccountWebView(model: session.model)
-                        .id(session.id)
-                }
-            } else {
-                EmptyAccountsView(onAdd: presentAdd)
-            }
+            content
         }
         .frame(minWidth: 720, minHeight: 480)
         .background(WindowFrameAccessor())
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             sessionStore.flushAll()
+            browserSessionStore.flushAll()
         }
         .onAppear {
             sessionStore.setEnterNewlineEnabled(enterNewlineSetting.isEnabled)
             installDeleteShortcutMonitor()
+            restoreTabSelectionIfNeeded()
         }
         .onDisappear {
             if let keyMonitor {
@@ -103,9 +105,64 @@ struct ContentView: View {
         }
     }
 
-    private func presentAdd() {
+    @ViewBuilder
+    private var content: some View {
+        if let active = tabSelection.active {
+            switch active {
+            case .account(let id):
+                if let account = store.accounts.first(where: { $0.id == id }) {
+                    if deletingAccountID == account.id {
+                        DeletingAccountView()
+                    } else {
+                        let session = sessionStore.session(for: account.id)
+                        AccountWebView(model: session.model)
+                            .id(session.id)
+                    }
+                } else {
+                    EmptyTabsView(
+                        onAddAccount: presentAddAccount,
+                        onAddBrowserTab: addBrowserTab
+                    )
+                }
+
+            case .browser(let id):
+                if browserTabs.tabs.contains(where: { $0.id == id }) {
+                    let session = browserSessionStore.session(for: id)
+                    BrowserWebView(model: session.model)
+                        .id(session.id)
+                } else {
+                    EmptyTabsView(
+                        onAddAccount: presentAddAccount,
+                        onAddBrowserTab: addBrowserTab
+                    )
+                }
+            }
+        } else {
+            EmptyTabsView(
+                onAddAccount: presentAddAccount,
+                onAddBrowserTab: addBrowserTab
+            )
+        }
+    }
+
+    private func presentAddAccount() {
         guard store.canAddAccount else { return }
         ui.beginAdd(accountsCount: store.accounts.count)
+    }
+
+    private func addBrowserTab() {
+        let tab = browserTabs.add()
+        tabSelection.select(.browser(tab.id))
+    }
+
+    private func selectAccount(_ account: Account) {
+        store.select(id: account.id)
+        tabSelection.select(.account(account.id))
+    }
+
+    private func selectBrowserTab(_ tab: BrowserTab) {
+        browserTabs.select(id: tab.id)
+        tabSelection.select(.browser(tab.id))
     }
 
     private func presentEdit(_ account: Account) {
@@ -115,6 +172,21 @@ struct ContentView: View {
     private func requestDelete(_ account: Account) {
         guard deletingAccountID == nil else { return }
         ui.beginDelete(account)
+    }
+
+    private func closeBrowserTab(_ tab: BrowserTab) {
+        let wasActive = tabSelection.active == .browser(tab.id)
+        let session = browserSessionStore.removeSession(for: tab.id)
+        session?.model.webView.stopLoading()
+        session?.model.webView.removeFromSuperview()
+
+        guard browserTabs.remove(id: tab.id) else { return }
+
+        if wasActive, let next = browserTabs.currentTab {
+            tabSelection.select(.browser(next.id))
+        } else {
+            reconcileTabSelection()
+        }
     }
 
     private func delete(_ account: Account) {
@@ -132,6 +204,7 @@ struct ContentView: View {
                 session?.clearLastURL()
                 store.removeFromList(id: account.id)
                 deletingAccountID = nil
+                reconcileTabSelection()
             } catch {
                 deletingAccountID = nil
                 deletionError = error.localizedDescription
@@ -142,9 +215,35 @@ struct ContentView: View {
     private func save(request: AccountEditorRequest, name: String, email: String?) throws {
         switch request.mode {
         case .add:
-            try store.add(displayName: name, email: email)
+            let account = try store.add(displayName: name, email: email)
+            tabSelection.select(.account(account.id))
         case .edit(let account):
             try store.update(id: account.id, displayName: name, email: email)
+        }
+    }
+
+    private func restoreTabSelectionIfNeeded() {
+        guard !didRestoreTabSelection else { return }
+        didRestoreTabSelection = true
+        reconcileTabSelection()
+    }
+
+    private func reconcileTabSelection() {
+        tabSelection.reconcile(
+            accounts: store.accounts,
+            selectedAccountID: store.selectedAccountID,
+            browserTabs: browserTabs.tabs,
+            selectedBrowserTabID: browserTabs.selectedTabID
+        )
+
+        // アクティブタブと各ストアの選択状態を揃える。
+        switch tabSelection.active {
+        case .account(let id):
+            store.select(id: id)
+        case .browser(let id):
+            browserTabs.select(id: id)
+        case nil:
+            break
         }
     }
 
@@ -159,6 +258,7 @@ struct ContentView: View {
                   event.charactersIgnoringModifiers?.lowercased() == "d",
                   ui.editorRequest == nil,
                   ui.pendingDeletion == nil,
+                  tabSelection.isAccountActive,
                   let current = store.currentAccount else {
                 return event
             }
@@ -194,23 +294,27 @@ private struct DeletingAccountView: View {
     }
 }
 
-private struct EmptyAccountsView: View {
-    let onAdd: () -> Void
+private struct EmptyTabsView: View {
+    let onAddAccount: () -> Void
+    let onAddBrowserTab: () -> Void
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: "person.crop.circle.badge.plus")
+            Image(systemName: "rectangle.on.rectangle")
                 .font(.system(size: 44))
                 .foregroundStyle(.secondary)
 
-            Text("アカウントがありません")
+            Text("タブがありません")
                 .font(.title3.weight(.semibold))
 
-            Text("Muse のアカウントを追加して開始します。")
+            Text("Muse アカウントまたはブラウザタブを追加して開始します。")
                 .foregroundStyle(.secondary)
 
-            Button("アカウントを追加", action: onAdd)
-                .buttonStyle(.borderedProminent)
+            HStack(spacing: 12) {
+                Button("Museアカウントを追加", action: onAddAccount)
+                    .buttonStyle(.borderedProminent)
+                Button("ブラウザタブを追加", action: onAddBrowserTab)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(32)

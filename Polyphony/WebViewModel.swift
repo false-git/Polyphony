@@ -6,6 +6,11 @@ import WebKit
 
 private let navigationLogger = Logger(subsystem: "net.wizard-limit.polyphony", category: "navigation")
 
+enum WebViewMode: Equatable, Sendable {
+    case museAccount
+    case browser
+}
+
 @MainActor
 final class WebViewModel: NSObject, ObservableObject {
     @Published private(set) var isLoading = false
@@ -13,36 +18,41 @@ final class WebViewModel: NSObject, ObservableObject {
     @Published private(set) var failedURL: URL?
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
+    @Published private(set) var currentURL: URL?
 
     let webView: WKWebView
+    let mode: WebViewMode
+    let dataStore: WKWebsiteDataStore
 
-    private static let homeURL = URL(string: "https://muse.ai/")!
+    private static let museHomeURL = URL(string: "https://muse.ai/")!
     private let initialURL: URL?
     private var onURLChange: ((URL?) -> Void)?
     private var hasLoadedInitialPage = false
     private(set) var isEnterNewlineEnabled = true
 
-    var currentURL: URL? {
-        webView.url
-    }
-
     init(
         dataStore: WKWebsiteDataStore,
         initialURL: URL? = nil,
+        mode: WebViewMode = .museAccount,
         onURLChange: ((URL?) -> Void)? = nil
     ) {
+        self.dataStore = dataStore
+        self.mode = mode
+        self.initialURL = initialURL
+        self.onURLChange = onURLChange
+
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = dataStore
         configuration.preferences.isElementFullscreenEnabled = true
-        configuration.userContentController.addUserScript(
-            WKUserScript(
-                source: MuseTextInputScript.source,
-                injectionTime: .atDocumentEnd,
-                forMainFrameOnly: true
+        if mode == .museAccount {
+            configuration.userContentController.addUserScript(
+                WKUserScript(
+                    source: MuseTextInputScript.source,
+                    injectionTime: .atDocumentEnd,
+                    forMainFrameOnly: true
+                )
             )
-        )
-        self.initialURL = initialURL
-        self.onURLChange = onURLChange
+        }
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
@@ -59,9 +69,9 @@ final class WebViewModel: NSObject, ObservableObject {
         guard !hasLoadedInitialPage else { return }
         hasLoadedInitialPage = true
 
-        if let initialURL, URLRestorePolicy.isRestorable(initialURL) {
-            webView.load(URLRequest(url: initialURL))
-        } else {
+        if let initialURL, canRestore(initialURL) {
+            load(initialURL)
+        } else if mode == .museAccount {
             loadHome()
         }
     }
@@ -76,6 +86,7 @@ final class WebViewModel: NSObject, ObservableObject {
     }
 
     private func applyEnterNewlineSetting() {
+        guard mode == .museAccount else { return }
         let value = isEnterNewlineEnabled ? "true" : "false"
         webView.evaluateJavaScript(
             "window.__polyphonySetEnterNewlineEnabled && window.__polyphonySetEnterNewlineEnabled(\(value));",
@@ -83,17 +94,34 @@ final class WebViewModel: NSObject, ObservableObject {
         )
     }
 
+    func load(_ url: URL) {
+        guard canRestore(url) else { return }
+        errorMessage = nil
+        failedURL = nil
+        updateCurrentURL(url)
+        webView.load(URLRequest(url: url))
+    }
+
     func loadHome() {
         errorMessage = nil
         failedURL = nil
-        webView.load(URLRequest(url: Self.homeURL))
+
+        switch mode {
+        case .museAccount:
+            load(Self.museHomeURL)
+        case .browser:
+            updateCurrentURL(nil)
+            webView.load(URLRequest(url: URL(string: "about:blank")!))
+        }
     }
 
     func reload() {
         errorMessage = nil
         failedURL = nil
         if webView.url == nil {
-            loadHome()
+            if mode == .museAccount {
+                loadHome()
+            }
         } else {
             webView.reload()
         }
@@ -121,6 +149,23 @@ final class WebViewModel: NSObject, ObservableObject {
         canGoForward = webView.canGoForward
     }
 
+    private func canRestore(_ url: URL) -> Bool {
+        switch mode {
+        case .museAccount:
+            return URLRestorePolicy.isRestorable(url)
+        case .browser:
+            return BrowserURLRestorePolicy.isRestorable(url)
+        }
+    }
+
+    private func updateCurrentURL(_ url: URL?) {
+        if url?.scheme?.lowercased() == "about" {
+            currentURL = nil
+        } else {
+            currentURL = url
+        }
+    }
+
     private func fail(_ error: Error, url: URL?) {
         let nsError = error as NSError
 
@@ -141,6 +186,7 @@ final class WebViewModel: NSObject, ObservableObject {
 
         isLoading = false
         failedURL = url ?? webView.url
+        updateCurrentURL(failedURL)
         errorMessage = error.localizedDescription
         refreshNavigationState()
     }
@@ -161,6 +207,11 @@ extension WebViewModel: WKNavigationDelegate {
         navigationLogger.debug(
             "decide scheme=\(url.scheme ?? "-", privacy: .public) host=\(url.host ?? "-", privacy: .public) frame=\(frameKind, privacy: .public) type=\(navigationAction.navigationType.rawValue)"
         )
+
+        if mode == .browser {
+            decisionHandler(BrowserNavigationPolicy.isAllowed(url) ? .allow : .cancel)
+            return
+        }
 
         guard let targetFrame = navigationAction.targetFrame else {
             // 新しいウィンドウ。ここでは安全な URL だけ通し、実際の扱いは
@@ -190,6 +241,7 @@ extension WebViewModel: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         refreshNavigationState()
         applyEnterNewlineSetting()
+        updateCurrentURL(webView.url)
         onURLChange?(webView.url)
     }
 
@@ -197,6 +249,7 @@ extension WebViewModel: WKNavigationDelegate {
         isLoading = false
         refreshNavigationState()
         applyEnterNewlineSetting()
+        updateCurrentURL(webView.url)
         onURLChange?(webView.url)
     }
 
@@ -225,6 +278,13 @@ extension WebViewModel: WKUIDelegate {
         navigationLogger.debug(
             "newWindow scheme=\(url.scheme ?? "-", privacy: .public) host=\(url.host ?? "-", privacy: .public) type=\(navigationAction.navigationType.rawValue)"
         )
+
+        if mode == .browser {
+            if BrowserNavigationPolicy.isAllowed(url) {
+                webView.load(navigationAction.request)
+            }
+            return nil
+        }
 
         if URLPolicy.isAllowed(url) {
             webView.load(navigationAction.request)

@@ -1,0 +1,139 @@
+import XCTest
+@testable import Polyphony
+
+final class BrowserTabStoreTests: XCTestCase {
+    private var suiteName = ""
+    private var defaults: UserDefaults!
+
+    override func setUp() {
+        super.setUp()
+        suiteName = "net.wizard-limit.polyphony.tests.\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+        defaults.removePersistentDomain(forName: suiteName)
+    }
+
+    override func tearDown() {
+        defaults.removePersistentDomain(forName: suiteName)
+        defaults = nil
+        super.tearDown()
+    }
+
+    func testStartsEmptyWithoutAutoCreatingTabs() {
+        let store = BrowserTabStore(defaults: defaults)
+
+        XCTAssertTrue(store.tabs.isEmpty)
+        XCTAssertNil(store.selectedTabID)
+        XCTAssertNil(store.currentTab)
+
+        let reloaded = BrowserTabStore(defaults: defaults)
+        XCTAssertTrue(reloaded.tabs.isEmpty)
+        XCTAssertNil(reloaded.selectedTabID)
+    }
+
+    func testAddsMultipleTabsAndSelectsNewest() {
+        let store = BrowserTabStore(defaults: defaults)
+        let first = store.add()
+        let second = store.add()
+
+        XCTAssertEqual(store.tabs.map(\.id), [first.id, second.id])
+        XCTAssertEqual(store.selectedTabID, second.id)
+
+        let reloaded = BrowserTabStore(defaults: defaults)
+        XCTAssertEqual(reloaded.tabs.map(\.id), [first.id, second.id])
+        XCTAssertEqual(reloaded.selectedTabID, second.id)
+    }
+
+    func testSelectPersistsAndIgnoresUnknownIdentifier() {
+        let store = BrowserTabStore(defaults: defaults)
+        let first = store.add()
+        let second = store.add()
+
+        store.select(id: first.id)
+        XCTAssertEqual(store.selectedTabID, first.id)
+
+        store.select(id: UUID())
+        XCTAssertEqual(store.selectedTabID, first.id)
+
+        let reloaded = BrowserTabStore(defaults: defaults)
+        XCTAssertEqual(reloaded.selectedTabID, first.id)
+        XCTAssertEqual(reloaded.tabs.count, 2)
+    }
+
+    func testRemoveSelectedTabFallsBackToNextThenPrevious() {
+        let store = BrowserTabStore(defaults: defaults)
+        let first = store.add()
+        let second = store.add()
+        let third = store.add()
+
+        store.select(id: second.id)
+        XCTAssertTrue(store.remove(id: second.id))
+        XCTAssertEqual(store.selectedTabID, third.id)
+
+        XCTAssertTrue(store.remove(id: third.id))
+        XCTAssertEqual(store.selectedTabID, first.id)
+
+        XCTAssertTrue(store.remove(id: first.id))
+        XCTAssertNil(store.selectedTabID)
+        XCTAssertTrue(store.tabs.isEmpty)
+
+        let reloaded = BrowserTabStore(defaults: defaults)
+        XCTAssertTrue(reloaded.tabs.isEmpty)
+        XCTAssertNil(reloaded.selectedTabID)
+    }
+
+    func testRemoveNonSelectedTabKeepsSelection() {
+        let store = BrowserTabStore(defaults: defaults)
+        let first = store.add()
+        let second = store.add()
+        let third = store.add()
+
+        store.select(id: second.id)
+        XCTAssertTrue(store.remove(id: first.id))
+        XCTAssertEqual(store.selectedTabID, second.id)
+        XCTAssertEqual(store.tabs.map(\.id), [second.id, third.id])
+    }
+
+    func testInvalidStoredSelectionFallsBackToFirstTab() throws {
+        let tab = BrowserTab(id: UUID(), createdAt: Date())
+        defaults.set(try JSONEncoder().encode([tab]), forKey: BrowserTabStore.Key.tabs)
+        defaults.set(UUID().uuidString, forKey: BrowserTabStore.Key.selectedTabID)
+
+        let store = BrowserTabStore(defaults: defaults)
+
+        XCTAssertEqual(store.tabs, [tab])
+        XCTAssertEqual(store.selectedTabID, tab.id)
+    }
+
+    func testUnreadableTabsAreBackedUpAndDoNotCreateTabs() {
+        let unreadable = Data("not json".utf8)
+        defaults.set(unreadable, forKey: BrowserTabStore.Key.tabs)
+
+        let store = BrowserTabStore(defaults: defaults)
+
+        XCTAssertTrue(store.tabs.isEmpty)
+        XCTAssertNil(store.selectedTabID)
+        let backupKey = defaults.dictionaryRepresentation().keys.first {
+            $0.hasPrefix(BrowserTabStore.Key.unreadableTabsPrefix)
+        }
+        XCTAssertNotNil(backupKey)
+        XCTAssertEqual(backupKey.flatMap { defaults.data(forKey: $0) }, unreadable)
+        XCTAssertEqual(defaults.data(forKey: BrowserTabStore.Key.tabs), unreadable)
+    }
+
+    func testBrowserTabsDoNotCountAgainstAccountLimit() throws {
+        let accounts = AccountStore(defaults: defaults)
+        for index in 2...5 {
+            try accounts.add(displayName: "アカウント \(index)", email: nil)
+        }
+        XCTAssertEqual(accounts.accounts.count, AccountStore.maxAccounts)
+        XCTAssertFalse(accounts.canAddAccount)
+
+        let browserTabs = BrowserTabStore(defaults: defaults)
+        for _ in 0..<8 {
+            browserTabs.add()
+        }
+
+        XCTAssertEqual(accounts.accounts.count, AccountStore.maxAccounts)
+        XCTAssertEqual(browserTabs.tabs.count, 8)
+    }
+}
