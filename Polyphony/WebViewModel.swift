@@ -86,7 +86,9 @@ final class WebViewModel: NSObject, ObservableObject {
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
+        #if os(macOS)
         webView.allowsMagnification = true
+        #endif
 
         self.webView = webView
         super.init()
