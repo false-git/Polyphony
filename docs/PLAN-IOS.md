@@ -1,0 +1,150 @@
+# iOS 実装プラン：PolyphonyIOS（M5）
+
+- 対象 SPEC：`docs/SPEC.md` v0.21（§12 iOS 版、§10 AC-29〜AC-33）
+- 前提：macOS 版 M4-5 完了。Xcode 27、iOS 27 SDK、Swift 6 言語モード、XcodeGen
+- 作成日：2026-12-01
+- 状態：**実装完了**（iOS ビルド確認済み。実機・シミュレータの画面確認はユーザー確認待ち）
+- 作業ブランチ：`ios`（`main` から作成。push・main マージは指示があるまで行わない）
+- 参考：なし。外部実装は参照しない
+
+## 1. ゴール
+
+macOS 版のアカウント分離・ブラウザタブ・URL ポリシー・保存処理を共通ロジックとして再利用し、iPhone / iPad 向けの最小 UI を持つ `PolyphonyIOS` を同一リポジトリに追加する。macOS ターゲットの挙動は変更しない。
+
+## 2. スコープ
+
+### 2.1 やること
+
+- `project.yml` に iOS ターゲット `PolyphonyIOS` を追加
+- iOS 用 UI（横スクロールタブバー、ロケーションバー、WebView 表示、アカウント追加シート）
+- 共通ロジックの iOS ターゲットへの再利用
+- iOS 用 AppIcon（既存画像から生成、1024 marketing を含む）
+- macOS テストの維持と iOS ビルド確認
+- `docs/SPEC.md` / `docs/PLAN-IOS.md` / `docs/INSTALL-IOS.md` の整備
+
+### 2.2 やらないこと
+
+- iOS 用の独自データモデル・独自保存形式
+- iPad の Split View / Slide Over 専用 UI
+- iOS 実機向けの署名・配布・App Store 提出
+- iOS 用 UI テストターゲット
+- macOS 版の UI・挙動の変更
+- アカウント削除 UI（iOS の最小構成では追加・名前変更のみ）
+
+## 3. 構成
+
+### 3.1 iOS ターゲット
+
+- target: `PolyphonyIOS`
+- type: application
+- platform: iOS
+- deployment target: 27.0
+- Bundle ID: `net.wizard-limit.polyphony.ios`
+- Product Name: `Polyphony`
+- `TARGETED_DEVICE_FAMILY`: `1,2`
+- `CODE_SIGN_STYLE`: Automatic
+- `DEVELOPMENT_TEAM`: 空
+- scheme: `PolyphonyIOS`
+
+macOS ターゲット `Polyphony` と `PolyphonyTests` の設定・ソースは変更しない。
+
+### 3.2 共通ロジック
+
+iOS ターゲットに含めるもの:
+
+- `AccountStore` / `AccountSessionStore` / `AccountMaintenance` / `AccountUICoordinator`
+- `BrowserTabStore` / `BrowserSessionStore` / `BrowserTabOpener`
+- `BrowserURL` / `BrowserLastURLStore` / `LastURLStore` / `URLPolicy`
+- `EnterNewlineSetting` / `TabSelectionStore`
+- `WebViewModel` / `MuseTextInputScript`
+- `AccountEditorSheet`（`AccountEditorRequest` 型の共有のため）
+
+iOS から除外するもの:
+
+- AppKit 依存: `WindowFrameAccessor` / `WindowFrameClamping`
+- macOS 専用 UI: `ContentView` / `AccountTabBar` / `AccountCommands` / `AccountWebView` / `BrowserLocationBar` / `BrowserWebView` / `WebControlBar` / `PolyphonyApp` / `WebView`
+- macOS 用 `Assets.xcassets`（iOS 用 AppIcon と分離）
+
+共通ロジックは Foundation / Combine / WebKit / SwiftUI / os のみを使う。AppKit 依存は iOS ターゲットに含めない。
+
+### 3.3 iOS UI
+
+- `PolyphonyIOS/PolyphonyIOSApp.swift`: `@main` と `WindowGroup`
+- `IOSContentView.swift`: 2 ペインではなく、上部タブバー + コンテンツの 1 画面
+- `IOSTabBar.swift`:
+  - 横スクロールのタブバー
+  - Muse アカウントタブとブラウザタブ
+  - タブバー右端の + は Muse アカウント追加（5 件時は無効）
+  - ブラウザタブの ×、ページ title、末尾省略
+- `IOSWebViews.swift`:
+  - `IOSAccountWebView`: 戻る・進む・再読み込み・ホーム
+  - `IOSBrowserWebView`: ロケーションバー（戻る・進む・再読み込み・URL 入力・ブラウザタブ追加 +）
+  - `IOSWebView`: `UIViewRepresentable` で共通 `WKWebView` を表示
+  - エラー表示と再読み込み
+- `IOSAccountEditorView.swift`:
+  - アカウント追加・名前変更の iOS 用フォーム
+- `Enterで改行` トグル:
+  - `IOSContentView` で `EnterNewlineSetting` をアカウント・ブラウザ両方のセッションへ反映
+  - 送信はサイトの送信ボタンでよい。Ctrl+Enter は必須ではない
+  - ログイン・認証系の入力欄とロケーションバーは対象外
+
+### 3.4 データ・分離
+
+- Muse アカウントは従来どおり `WKWebsiteDataStore(forIdentifier:)` で分離
+- ブラウザタブは `WKWebsiteDataStore.default()` を共有
+- ブラウザタブはアカウント 5 件上限に数えない
+- 外部リンクはアプリ内の新規ブラウザタブで開く
+- `blob:` のサブフレームポリシーは macOS と同じ
+- ブラウザタブは常に最低 1 枚。最後の 1 枚を閉じたら空タブを 1 枚作成して選択
+- iOS と macOS のデータは Bundle ID が異なるため共有しない
+
+### 3.5 iPad
+
+- 同じ SwiftUI 画面を広げて使う
+- タブバーは横スクロール、WebView とロケーションバーは利用可能な幅に追従
+- Split View 等の専用 UI は作らない
+
+### 3.6 アイコン
+
+- 既存の 1024×1024 AppIcon から iOS 用の 20 / 29 / 40 / 60 / 76 / 83.5 / 1024 px を生成
+- `PolyphonyIOS/Assets.xcassets/AppIcon.appiconset` に iPhone / iPad / ios-marketing を設定
+- ソース画像は既存の macOS AppIcon を再利用し、新しい画像素材は追加しない
+
+## 4. 検証
+
+- macOS:
+  - `xcodegen generate`
+  - macOS build
+  - `xcodebuild ... test` が全件成功
+- iOS:
+  - `xcodebuild -project Polyphony.xcodeproj -scheme PolyphonyIOS -destination "generic/platform=iOS" -derivedDataPath .build/ios CODE_SIGNING_ALLOWED=NO build`
+  - 実機・シミュレータの画面確認は、環境のシミュレータランタイムが利用可能な場合のみ行う
+- iOS 用 UI テストターゲットは作らず、共通ロジックは macOS の単体テストで担保する
+
+## 5. 受け入れ条件
+
+SPEC §10 の AC-29〜AC-33 に対応する。
+
+- **AC-29** `PolyphonyIOS` が generic/platform=iOS でビルドできる
+- **AC-30** アカウント分離、default ストア共有、5 件上限、外部リンク、blob ポリシーが macOS と共通
+- **AC-31** iOS UI にタブバー、アカウント追加 +、ブラウザタブ追加 +、×、title、最低 1 枚、ロケーションバー、Enterで改行トグルがある
+- **AC-32** iPad で同じ画面を広げて使え、1024 marketing を含む iOS AppIcon がある
+- **AC-33** iOS ターゲット追加後も macOS の全テストが成功する
+
+## 6. リスクと未確認
+
+| リスク | 対応 |
+| --- | --- |
+| iOS UI はコンパイル確認のみで、実機・シミュレータの操作確認ができていない | ユーザー確認待ち。Xcode の Team 設定後に実機で確認する |
+| シミュレータランタイムが環境に無い | 無理に導入せず、generic iOS build と macOS テストで確認する |
+| 無料 Apple ID の 7 日制限 | `docs/INSTALL-IOS.md` に再インストール手順を記載 |
+| iPad の画面崩れ | 固定幅を避け、横スクロールと可変幅で構成。実機確認待ち |
+| iOS の WebKit 挙動差 | 共通の WebViewModel / URLPolicy を使い、macOS テストでロジックを担保。実機確認待ち |
+
+## 7. 報告時に確認する項目
+
+- macOS のテスト件数と結果
+- iOS のビルド結果とターゲット設定
+- iOS AppIcon の同梱
+- 実機・シミュレータで未確認の項目
+- コミットハッシュ
