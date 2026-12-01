@@ -1,6 +1,12 @@
 import Combine
 import Foundation
 
+enum BrowserTabCloseResult: Equatable {
+    case removed
+    case replacedWithEmpty(BrowserTab)
+    case notFound
+}
+
 struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
     var title: String?
@@ -87,25 +93,30 @@ final class BrowserTabStore: ObservableObject {
     }
 
     /// タブを閉じる。選択中なら次のタブ、なければ直前のタブへ移る。
+    /// 最後の1枚を閉じた場合は、空のブラウザタブを1枚作成して選択する。
     @discardableResult
-    func remove(id: UUID) -> Bool {
+    func close(id: UUID) -> BrowserTabCloseResult {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else {
-            return false
+            return .notFound
         }
 
         let wasSelected = selectedTabID == id
         tabs.remove(at: index)
 
+        if tabs.isEmpty {
+            let replacement = BrowserTab(id: UUID(), createdAt: Date())
+            tabs = [replacement]
+            selectedTabID = replacement.id
+            persist()
+            return .replacedWithEmpty(replacement)
+        }
+
         if wasSelected {
-            if tabs.isEmpty {
-                selectedTabID = nil
-            } else {
-                selectedTabID = tabs[min(index, tabs.count - 1)].id
-            }
+            selectedTabID = tabs[min(index, tabs.count - 1)].id
         }
 
         persist()
-        return true
+        return .removed
     }
 
     private func load() {

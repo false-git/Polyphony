@@ -105,36 +105,48 @@ final class BrowserTabStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.tabs.count, 2)
     }
 
-    func testRemoveSelectedTabFallsBackToNextThenPrevious() {
+    func testCloseSelectedTabFallsBackToNextThenPrevious() {
         let store = BrowserTabStore(defaults: defaults)
         let first = store.add()
         let second = store.add()
         let third = store.add()
 
         store.select(id: second.id)
-        XCTAssertTrue(store.remove(id: second.id))
+        XCTAssertEqual(store.close(id: second.id), .removed)
         XCTAssertEqual(store.selectedTabID, third.id)
 
-        XCTAssertTrue(store.remove(id: third.id))
+        XCTAssertEqual(store.close(id: third.id), .removed)
         XCTAssertEqual(store.selectedTabID, first.id)
-
-        XCTAssertTrue(store.remove(id: first.id))
-        XCTAssertNil(store.selectedTabID)
-        XCTAssertTrue(store.tabs.isEmpty)
-
-        let reloaded = BrowserTabStore(defaults: defaults)
-        XCTAssertTrue(reloaded.tabs.isEmpty)
-        XCTAssertNil(reloaded.selectedTabID)
     }
 
-    func testRemoveNonSelectedTabKeepsSelection() {
+    func testCloseLastTabCreatesAndSelectsEmptyReplacement() {
+        let store = BrowserTabStore(defaults: defaults)
+        let only = store.add()
+        store.updateTitle("Only Tab", for: only.id)
+
+        let result = store.close(id: only.id)
+
+        guard case .replacedWithEmpty(let replacement) = result else {
+            return XCTFail("expected empty replacement tab")
+        }
+        XCTAssertNotEqual(replacement.id, only.id)
+        XCTAssertNil(replacement.title)
+        XCTAssertEqual(store.tabs.map(\.id), [replacement.id])
+        XCTAssertEqual(store.selectedTabID, replacement.id)
+
+        let reloaded = BrowserTabStore(defaults: defaults)
+        XCTAssertEqual(reloaded.tabs.map(\.id), [replacement.id])
+        XCTAssertEqual(reloaded.selectedTabID, replacement.id)
+    }
+
+    func testCloseNonSelectedTabKeepsSelection() {
         let store = BrowserTabStore(defaults: defaults)
         let first = store.add()
         let second = store.add()
         let third = store.add()
 
         store.select(id: second.id)
-        XCTAssertTrue(store.remove(id: first.id))
+        XCTAssertEqual(store.close(id: first.id), .removed)
         XCTAssertEqual(store.selectedTabID, second.id)
         XCTAssertEqual(store.tabs.map(\.id), [second.id, third.id])
     }

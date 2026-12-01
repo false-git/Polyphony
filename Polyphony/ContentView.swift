@@ -198,12 +198,17 @@ struct ContentView: View {
         session?.model.webView.stopLoading()
         session?.model.webView.removeFromSuperview()
 
-        guard browserTabs.remove(id: tab.id) else { return }
-
-        if wasActive, let next = browserTabs.currentTab {
-            tabSelection.select(.browser(next.id))
-        } else {
-            reconcileTabSelection()
+        switch browserTabs.close(id: tab.id) {
+        case .notFound:
+            return
+        case .replacedWithEmpty(let replacement):
+            tabSelection.select(.browser(replacement.id))
+        case .removed:
+            if wasActive, let next = browserTabs.currentTab {
+                tabSelection.select(.browser(next.id))
+            } else {
+                reconcileTabSelection()
+            }
         }
     }
 
