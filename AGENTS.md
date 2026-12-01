@@ -17,12 +17,19 @@
 
 ## 2. 作業ブランチと main
 
-- `main` へのマージと push は、ユーザーの明示的な指示があるまで行わないでください。
-- マイルストーンごとに新しい作業ブランチを作ります（例: `m1`、`m2`）。前のマイルストーンの
-  ブランチを使い回さず、`main` から作成してください。
-- 作業はそのマイルストーンのブランチで行います（`m1`）。
-- 作業ブランチへの push は、プロジェクト開始時に決めた方針に従います（段階ごとに作業ブランチへ push する（push 前に Chief の確認を受ける））。
-- ブランチの削除、公開済み履歴への rebase、force push も、指示があるまで行わないでください。
+- `main` への直接 push と、ローカルでの `main` への merge は禁止です。
+- マイルストーンごとに新しい作業ブランチを `main` から作成します（例: `m1`、`m2`）。
+  前のマイルストーンのブランチを使い回さないでください。
+- 作業はその作業ブランチで行い、完了したら作業ブランチを push して PR を作成します。
+- PR の merge はユーザーが GitHub 上で行います。マージ方式は **merge commit** とし、
+  squash merge / rebase merge は使いません。
+- merge 後は、ユーザーの指示に従って `git checkout main && git pull` し、
+  作業ブランチを削除します。
+- private リポジトリの間は `scripts/hooks/pre-push` を有効化し、`main` への push を防ぎます。
+  - 有効化: `git config core.hooksPath scripts/hooks`
+  - このフックは事故防止用です。`git push --no-verify` で回避できますが、使用しないでください。
+- public にしたら、GitHub の ruleset で `main` を保護します。
+- rebase と force push は禁止です。公開済みの履歴を書き換えないでください。
 
 ## 3. 実測と報告
 
