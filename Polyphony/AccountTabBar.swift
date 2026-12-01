@@ -4,12 +4,25 @@ import UniformTypeIdentifiers
 
 struct AccountTabBar: View {
     @ObservedObject var store: AccountStore
+    @ObservedObject var browserTabs: BrowserTabStore
     @Binding var enterNewlineEnabled: Bool
-    let onAdd: () -> Void
+    let activeTab: AppTab?
+    let onAddAccount: () -> Void
+    let onSelectAccount: (Account) -> Void
+    let onSelectBrowserTab: (BrowserTab) -> Void
     let onRename: (Account) -> Void
     let onDelete: (Account) -> Void
+    let onReloadBrowserTab: (BrowserTab) -> Void
+    let onCloseBrowserTab: (BrowserTab) -> Void
 
     @State private var dragState = AccountDragState()
+
+    private var isAccountActive: Bool {
+        if case .account = activeTab {
+            return true
+        }
+        return false
+    }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -30,8 +43,8 @@ struct AccountTabBar: View {
                     ForEach(store.accounts) { account in
                         AccountTab(
                             account: account,
-                            isSelected: account.id == store.selectedAccountID,
-                            action: { store.select(id: account.id) },
+                            isSelected: activeTab == .account(account.id),
+                            action: { onSelectAccount(account) },
                             onRename: { onRename(account) },
                             onDelete: { onDelete(account) }
                         )
@@ -48,6 +61,17 @@ struct AccountTabBar: View {
                             )
                         )
                     }
+
+                    ForEach(browserTabs.tabs) { tab in
+                        BrowserTabButton(
+                            tab: tab,
+                            title: browserTitle(for: tab),
+                            isSelected: activeTab == .browser(tab.id),
+                            action: { onSelectBrowserTab(tab) },
+                            onReload: { onReloadBrowserTab(tab) },
+                            onClose: { onCloseBrowserTab(tab) }
+                        )
+                    }
                 }
                 .padding(.horizontal, 10)
             }
@@ -58,15 +82,15 @@ struct AccountTabBar: View {
                 .padding(.trailing, 2)
                 .accessibilityIdentifier("accountCount")
 
-            Button(action: onAdd) {
+            Button(action: onAddAccount) {
                 Image(systemName: "plus")
                     .frame(width: 22, height: 22)
             }
             .buttonStyle(.borderless)
             .disabled(!store.canAddAccount)
-            .help(store.canAddAccount ? "アカウントを追加" : "アカウントは 5 件までです")
+            .help(store.canAddAccount ? "Museアカウントを追加" : "Museアカウントは 5 件までです")
             .accessibilityRepresentation {
-                Button("アカウントを追加", action: onAdd)
+                Button("Museアカウントを追加", action: onAddAccount)
                     .accessibilityValue(store.canAddAccount ? "追加できます" : "上限です")
                     .accessibilityIdentifier("addAccountButton")
                     .disabled(!store.canAddAccount)
@@ -81,7 +105,7 @@ struct AccountTabBar: View {
                     .frame(width: 22, height: 22)
             }
             .buttonStyle(.borderless)
-            .disabled(store.currentAccount == nil)
+            .disabled(!isAccountActive || store.currentAccount == nil)
             .help("現在のアカウントの名前を変更")
             .accessibilityRepresentation {
                 Button("現在のアカウントの名前を変更") {
@@ -91,7 +115,7 @@ struct AccountTabBar: View {
                 }
                 .accessibilityValue(store.currentAccount?.displayName ?? "なし")
                 .accessibilityIdentifier("renameAccountButton")
-                .disabled(store.currentAccount == nil)
+                .disabled(!isAccountActive || store.currentAccount == nil)
             }
 
             Button {
@@ -103,7 +127,7 @@ struct AccountTabBar: View {
                     .frame(width: 22, height: 22)
             }
             .buttonStyle(.borderless)
-            .disabled(store.currentAccount == nil)
+            .disabled(!isAccountActive || store.currentAccount == nil)
             .help("現在のアカウントを削除")
             .accessibilityRepresentation {
                 Button("現在のアカウントを削除") {
@@ -113,12 +137,17 @@ struct AccountTabBar: View {
                 }
                 .accessibilityValue(store.currentAccount?.displayName ?? "なし")
                 .accessibilityIdentifier("deleteAccountButton")
-                .disabled(store.currentAccount == nil)
+                .disabled(!isAccountActive || store.currentAccount == nil)
             }
         }
         .padding(.vertical, 6)
         .padding(.trailing, 10)
         .background(.bar)
+    }
+
+    private func browserTitle(for tab: BrowserTab) -> String {
+        let index = browserTabs.tabs.firstIndex(where: { $0.id == tab.id }) ?? 0
+        return tab.displayTitle(fallbackIndex: index)
     }
 }
 
@@ -172,6 +201,72 @@ private struct AccountTab: View {
             Button("名前を変更…", action: onRename)
             Divider()
             Button("削除…", role: .destructive, action: onDelete)
+        }
+    }
+}
+
+private struct BrowserTabButton: View {
+    let tab: BrowserTab
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+    let onReload: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Button(action: action) {
+                HStack(spacing: 4) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 11))
+
+                    Text(title)
+                        .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(title)
+            .accessibilityRepresentation {
+                Button(title, action: action)
+                    .accessibilityValue(isSelected ? "選択中" : "未選択")
+                    .accessibilityHint("クリックでこのブラウザタブに切り替えます")
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .accessibilityIdentifier("browserTab.\(tab.id.uuidString)")
+            }
+
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("タブを閉じる")
+            .accessibilityLabel("\(title)を閉じる")
+            .accessibilityIdentifier("browserTabClose.\(tab.id.uuidString)")
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(minWidth: 64, maxWidth: 180, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 7)
+                .fill(isSelected ? Color.accentColor.opacity(0.16) : Color.clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7)
+                .stroke(
+                    isSelected ? Color.accentColor.opacity(0.55) : Color.clear,
+                    lineWidth: 1
+                )
+        )
+        .contextMenu {
+            Button("タブを再読み込み（WebView 再生成）", action: onReload)
+            Divider()
+            Button("タブを閉じる", role: .destructive, action: onClose)
         }
     }
 }

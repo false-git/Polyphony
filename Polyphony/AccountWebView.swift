@@ -5,71 +5,32 @@ struct AccountWebView: View {
     @ObservedObject var model: WebViewModel
 
     var body: some View {
-        ZStack {
-            WebView(model: model)
+        VStack(spacing: 0) {
+            AccountControlBar(model: model)
 
-            if let message = model.errorMessage {
-                LoadErrorView(
-                    message: message,
-                    failedURL: model.failedURL,
-                    onRetry: model.retry,
-                    onHome: model.loadHome
-                )
-            }
-        }
-        .toolbar {
-            ToolbarItemGroup(placement: .navigation) {
-                Button {
-                    model.goBack()
-                } label: {
-                    Image(systemName: "chevron.backward")
-                }
-                .disabled(!model.canGoBack)
-                .help("戻る")
-                .accessibilityLabel("戻る")
+            Divider()
 
-                Button {
-                    model.goForward()
-                } label: {
-                    Image(systemName: "chevron.forward")
-                }
-                .disabled(!model.canGoForward)
-                .help("進む")
-                .accessibilityLabel("進む")
-            }
+            ZStack {
+                WebView(model: model)
 
-            ToolbarItemGroup {
-                Button {
-                    model.reload()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .help("再読み込み")
-                .accessibilityLabel("再読み込み")
-
-                Button {
-                    model.loadHome()
-                } label: {
-                    Image(systemName: "house")
-                }
-                .help("ホーム")
-                .accessibilityLabel("ホーム")
-
-                if model.isLoading {
-                    ProgressView()
-                        .controlSize(.small)
-                        .accessibilityLabel("読み込み中")
+                if let message = model.errorMessage {
+                    LoadErrorView(
+                        message: message,
+                        failedURL: model.failedURL,
+                        onRetry: model.retry,
+                        onHome: model.loadHome
+                    )
                 }
             }
         }
     }
 }
 
-private struct LoadErrorView: View {
+struct LoadErrorView: View {
     let message: String
     let failedURL: URL?
     let onRetry: () -> Void
-    let onHome: () -> Void
+    let onHome: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 16) {
@@ -97,7 +58,9 @@ private struct LoadErrorView: View {
             HStack {
                 Button("再読み込み", action: onRetry)
                     .keyboardShortcut(.defaultAction)
-                Button("ホーム", action: onHome)
+                if let onHome {
+                    Button("ホーム", action: onHome)
+                }
             }
         }
         .padding(32)

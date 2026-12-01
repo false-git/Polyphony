@@ -1,10 +1,32 @@
-import AppKit
 import Combine
 import Foundation
 import os
 import WebKit
 
 private let navigationLogger = Logger(subsystem: "net.wizard-limit.polyphony", category: "navigation")
+
+/// WKUserContentController はメッセージハンドラを強参照するため、
+/// WebViewModel への循環参照を避けるための弱参照プロキシ。
+@MainActor
+private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var target: WebViewModel?
+
+    init(target: WebViewModel) {
+        self.target = target
+    }
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) {
+        target?.userContentController(userContentController, didReceive: message)
+    }
+}
+
+enum WebViewMode: Equatable, Sendable {
+    case museAccount
+    case browser
+}
 
 @MainActor
 final class WebViewModel: NSObject, ObservableObject {
@@ -13,36 +35,54 @@ final class WebViewModel: NSObject, ObservableObject {
     @Published private(set) var failedURL: URL?
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
+    @Published private(set) var currentURL: URL?
+    @Published private(set) var pageTitle: String?
 
     let webView: WKWebView
+    let mode: WebViewMode
+    let dataStore: WKWebsiteDataStore
 
-    private static let homeURL = URL(string: "https://muse.ai/")!
+    static let titleMessageHandlerName = "polyphonyTitle"
+
+    private static let museHomeURL = URL(string: "https://muse.ai/")!
     private let initialURL: URL?
     private var onURLChange: ((URL?) -> Void)?
+    private var onOpenInBrowserTab: ((URL) -> Void)?
+    private var onTitleChange: ((String?) -> Void)?
     private var hasLoadedInitialPage = false
     private(set) var isEnterNewlineEnabled = true
-
-    var currentURL: URL? {
-        webView.url
-    }
 
     init(
         dataStore: WKWebsiteDataStore,
         initialURL: URL? = nil,
+        mode: WebViewMode = .museAccount,
         onURLChange: ((URL?) -> Void)? = nil
     ) {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = dataStore
-        configuration.preferences.isElementFullscreenEnabled = true
-        configuration.userContentController.addUserScript(
+        self.dataStore = dataStore
+        self.mode = mode
+        self.initialURL = initialURL
+        self.onURLChange = onURLChange
+
+        let controller = WKUserContentController()
+        controller.addUserScript(
             WKUserScript(
-                source: MuseTextInputScript.source,
+                source: mode == .museAccount ? MuseTextInputScript.source : MuseTextInputScript.browserSource,
                 injectionTime: .atDocumentEnd,
                 forMainFrameOnly: true
             )
         )
-        self.initialURL = initialURL
-        self.onURLChange = onURLChange
+        controller.addUserScript(
+            WKUserScript(
+                source: Self.titleObserverScript,
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: true
+            )
+        )
+
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = dataStore
+        configuration.preferences.isElementFullscreenEnabled = true
+        configuration.userContentController = controller
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
@@ -51,6 +91,10 @@ final class WebViewModel: NSObject, ObservableObject {
         self.webView = webView
         super.init()
 
+        controller.add(
+            WeakScriptMessageHandler(target: self),
+            name: Self.titleMessageHandlerName
+        )
         webView.navigationDelegate = self
         webView.uiDelegate = self
     }
@@ -59,15 +103,26 @@ final class WebViewModel: NSObject, ObservableObject {
         guard !hasLoadedInitialPage else { return }
         hasLoadedInitialPage = true
 
-        if let initialURL, URLRestorePolicy.isRestorable(initialURL) {
-            webView.load(URLRequest(url: initialURL))
-        } else {
+        if let initialURL, canRestore(initialURL) {
+            load(initialURL)
+        } else if mode == .museAccount {
             loadHome()
         }
     }
 
     func setURLChangeHandler(_ handler: ((URL?) -> Void)?) {
         onURLChange = handler
+    }
+
+    func setOpenInBrowserTabHandler(_ handler: ((URL) -> Void)?) {
+        onOpenInBrowserTab = handler
+    }
+
+    func setTitleChangeHandler(_ handler: ((String?) -> Void)?) {
+        onTitleChange = handler
+        if let pageTitle {
+            handler?(pageTitle)
+        }
     }
 
     func setEnterNewlineEnabled(_ enabled: Bool) {
@@ -83,17 +138,34 @@ final class WebViewModel: NSObject, ObservableObject {
         )
     }
 
+    func load(_ url: URL) {
+        guard canRestore(url) else { return }
+        errorMessage = nil
+        failedURL = nil
+        updateCurrentURL(url)
+        webView.load(URLRequest(url: url))
+    }
+
     func loadHome() {
         errorMessage = nil
         failedURL = nil
-        webView.load(URLRequest(url: Self.homeURL))
+
+        switch mode {
+        case .museAccount:
+            load(Self.museHomeURL)
+        case .browser:
+            updateCurrentURL(nil)
+            webView.load(URLRequest(url: URL(string: "about:blank")!))
+        }
     }
 
     func reload() {
         errorMessage = nil
         failedURL = nil
         if webView.url == nil {
-            loadHome()
+            if mode == .museAccount {
+                loadHome()
+            }
         } else {
             webView.reload()
         }
@@ -121,11 +193,72 @@ final class WebViewModel: NSObject, ObservableObject {
         canGoForward = webView.canGoForward
     }
 
+    private func canRestore(_ url: URL) -> Bool {
+        switch mode {
+        case .museAccount:
+            return URLRestorePolicy.isRestorable(url)
+        case .browser:
+            return BrowserURLRestorePolicy.isRestorable(url)
+        }
+    }
+
+    private func updateCurrentURL(_ url: URL?) {
+        if url?.scheme?.lowercased() == "about" {
+            currentURL = nil
+        } else {
+            currentURL = url
+        }
+    }
+
+    private func updatePageTitle(_ raw: String?) {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = (trimmed?.isEmpty == false) ? trimmed : nil
+        guard pageTitle != title else { return }
+        pageTitle = title
+        onTitleChange?(title)
+    }
+
+    /// ナビゲーション完了時のフォールバック。WKWebView.title がまだ nil の間に
+    /// タイトル監視スクリプトが先に title を通知しても、その値を消さない。
+    private func updatePageTitleFromNavigation() {
+        guard let raw = webView.title else { return }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        updatePageTitle(trimmed)
+    }
+
+    private static let titleObserverScript = """
+    (() => {
+      if (window.__polyphonyTitleObserverInstalled) return;
+      window.__polyphonyTitleObserverInstalled = true;
+      const notify = () => {
+        try {
+          window.webkit.messageHandlers.polyphonyTitle.postMessage(document.title || '');
+        } catch (e) {}
+      };
+      const start = () => {
+        notify();
+        const target = document.head || document.documentElement;
+        if (!target) return;
+        new MutationObserver(notify).observe(target, {
+          childList: true,
+          subtree: true,
+          characterData: true
+        });
+      };
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', start, { once: true });
+      } else {
+        start();
+      }
+    })();
+    """
+
     private func fail(_ error: Error, url: URL?) {
         let nsError = error as NSError
 
         // 自前のポリシー判定でキャンセルしたナビゲーション。外部リンクを
-        // ブラウザで開いただけでエラー画面を出さない。
+        // ブラウザタブで開いただけでエラー画面を出さない。
         if nsError.domain == "WebKitErrorDomain", nsError.code == 102 {
             navigationLogger.debug("ignored policy cancellation host=\(url?.host ?? "-", privacy: .public)")
             isLoading = false
@@ -141,6 +274,7 @@ final class WebViewModel: NSObject, ObservableObject {
 
         isLoading = false
         failedURL = url ?? webView.url
+        updateCurrentURL(failedURL)
         errorMessage = error.localizedDescription
         refreshNavigationState()
     }
@@ -162,19 +296,23 @@ extension WebViewModel: WKNavigationDelegate {
             "decide scheme=\(url.scheme ?? "-", privacy: .public) host=\(url.host ?? "-", privacy: .public) frame=\(frameKind, privacy: .public) type=\(navigationAction.navigationType.rawValue)"
         )
 
-        guard let targetFrame = navigationAction.targetFrame else {
-            // 新しいウィンドウ。ここでは安全な URL だけ通し、実際の扱いは
-            // WKUIDelegate の createWebViewWith で決める。
-            decisionHandler(URLPolicy.canOpenExternally(url) ? .allow : .cancel)
+        if mode == .browser {
+            decisionHandler(BrowserNavigationPolicy.isAllowed(url) ? .allow : .cancel)
             return
         }
 
-        switch URLPolicy.disposition(for: url, isMainFrame: targetFrame.isMainFrame) {
+        let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+        switch URLPolicy.accountIntent(for: url, isMainFrame: isMainFrame) {
         case .allow:
             decisionHandler(.allow)
-        case .openExternally:
-            NSWorkspace.shared.open(url)
-            decisionHandler(.cancel)
+        case .openInBrowserTab(let targetURL):
+            if navigationAction.targetFrame == nil {
+                // 新しいウィンドウ要求。実際のタブ作成は createWebViewWith で行う。
+                decisionHandler(.allow)
+            } else {
+                onOpenInBrowserTab?(targetURL)
+                decisionHandler(.cancel)
+            }
         case .block:
             decisionHandler(.cancel)
         }
@@ -190,6 +328,8 @@ extension WebViewModel: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         refreshNavigationState()
         applyEnterNewlineSetting()
+        updateCurrentURL(webView.url)
+        updatePageTitleFromNavigation()
         onURLChange?(webView.url)
     }
 
@@ -197,6 +337,8 @@ extension WebViewModel: WKNavigationDelegate {
         isLoading = false
         refreshNavigationState()
         applyEnterNewlineSetting()
+        updateCurrentURL(webView.url)
+        updatePageTitleFromNavigation()
         onURLChange?(webView.url)
     }
 
@@ -213,6 +355,16 @@ extension WebViewModel: WKNavigationDelegate {
     }
 }
 
+extension WebViewModel: WKScriptMessageHandler {
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) {
+        guard message.name == Self.titleMessageHandlerName else { return }
+        updatePageTitle(message.body as? String)
+    }
+}
+
 extension WebViewModel: WKUIDelegate {
     func webView(
         _ webView: WKWebView,
@@ -226,10 +378,23 @@ extension WebViewModel: WKUIDelegate {
             "newWindow scheme=\(url.scheme ?? "-", privacy: .public) host=\(url.host ?? "-", privacy: .public) type=\(navigationAction.navigationType.rawValue)"
         )
 
-        if URLPolicy.isAllowed(url) {
-            webView.load(navigationAction.request)
-        } else if URLPolicy.canOpenExternally(url) {
-            NSWorkspace.shared.open(url)
+        if mode == .browser {
+            if BrowserNavigationPolicy.isAllowed(url) {
+                webView.load(navigationAction.request)
+            }
+            return nil
+        }
+
+        switch URLPolicy.accountIntent(for: url, isMainFrame: true) {
+        case .allow:
+            // about:blank の新しいウィンドウは従来どおり開かない。
+            if URLPolicy.isAllowed(url) {
+                webView.load(navigationAction.request)
+            }
+        case .openInBrowserTab(let targetURL):
+            onOpenInBrowserTab?(targetURL)
+        case .block:
+            break
         }
         return nil
     }

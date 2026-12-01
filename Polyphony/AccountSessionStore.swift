@@ -62,6 +62,7 @@ final class AccountSessionStore {
     private var sessions: [UUID: AccountSession] = [:]
     private let lastURLStore: LastURLStore
     private(set) var isEnterNewlineEnabled = true
+    private var openInBrowserTabHandler: ((URL) -> Void)?
 
     init(lastURLStore: LastURLStore = LastURLStore()) {
         self.lastURLStore = lastURLStore
@@ -73,8 +74,16 @@ final class AccountSessionStore {
         }
         let session = AccountSession(id: id, lastURLStore: lastURLStore)
         session.model.setEnterNewlineEnabled(isEnterNewlineEnabled)
+        session.model.setOpenInBrowserTabHandler(openInBrowserTabHandler)
         sessions[id] = session
         return session
+    }
+
+    func setOpenInBrowserTabHandler(_ handler: ((URL) -> Void)?) {
+        openInBrowserTabHandler = handler
+        for session in sessions.values {
+            session.model.setOpenInBrowserTabHandler(handler)
+        }
     }
 
     func setEnterNewlineEnabled(_ enabled: Bool) {

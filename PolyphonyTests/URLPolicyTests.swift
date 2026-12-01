@@ -20,46 +20,92 @@ final class URLPolicyTests: XCTestCase {
         XCTAssertFalse(URLPolicy.isAllowed(URL(string: "https://auth.meta.com.example.com/")!))
     }
 
-    func testMainFrameExternalNavigationOpensExternally() {
+    func testMainFrameExternalNavigationOpensInBrowserTab() {
+        let httpsURL = URL(string: "https://example.com/path?q=1")!
         XCTAssertEqual(
-            URLPolicy.disposition(for: URL(string: "https://example.com/")!, isMainFrame: true),
-            .openExternally
+            URLPolicy.accountIntent(for: httpsURL, isMainFrame: true),
+            .openInBrowserTab(httpsURL)
         )
+
+        let httpURL = URL(string: "http://example.com/")!
         XCTAssertEqual(
-            URLPolicy.disposition(for: URL(string: "https://www.facebook.com/")!, isMainFrame: true),
+            URLPolicy.accountIntent(for: httpURL, isMainFrame: true),
+            .openInBrowserTab(httpURL)
+        )
+
+        let lookalike = URL(string: "https://muse.ai.example.com/")!
+        XCTAssertEqual(
+            URLPolicy.accountIntent(for: lookalike, isMainFrame: true),
+            .openInBrowserTab(lookalike)
+        )
+    }
+
+    func testAllowedDomainsStayInAccountTab() {
+        let allowed = [
+            "https://muse.ai/",
+            "https://www.muse.ai/videos",
+            "https://www.facebook.com/login",
+            "https://auth.meta.com/",
+        ]
+
+        for raw in allowed {
+            let url = URL(string: raw)!
+            XCTAssertEqual(URLPolicy.accountIntent(for: url, isMainFrame: true), .allow, raw)
+            XCTAssertEqual(URLPolicy.accountIntent(for: url, isMainFrame: false), .allow, raw)
+        }
+    }
+
+    func testSubframeNavigationStaysInWebView() {
+        let embed = URL(string: "https://example.com/embed")!
+        XCTAssertEqual(URLPolicy.accountIntent(for: embed, isMainFrame: false), .allow)
+        XCTAssertEqual(
+            URLPolicy.accountIntent(for: URL(string: "about:blank")!, isMainFrame: false),
             .allow
         )
     }
 
-    func testSubframeNavigationStaysInWebView() {
+    func testAboutBlankIsAllowedInMainFrame() {
         XCTAssertEqual(
-            URLPolicy.disposition(for: URL(string: "https://example.com/embed")!, isMainFrame: false),
+            URLPolicy.accountIntent(for: URL(string: "about:blank")!, isMainFrame: true),
             .allow
         )
+    }
+
+    func testBlobSubframeFromAllowedOriginIsAllowed() {
+        let url = URL(string: "blob:https://muse.ai/eb86ae90-fc55-4900-a4d5-9e942bf53746")!
+        XCTAssertEqual(URLPolicy.accountIntent(for: url, isMainFrame: false), .allow)
+    }
+
+    func testBlobMainFrameIsBlocked() {
+        let url = URL(string: "blob:https://muse.ai/eb86ae90-fc55-4900-a4d5-9e942bf53746")!
+        XCTAssertEqual(URLPolicy.accountIntent(for: url, isMainFrame: true), .block)
+    }
+
+    func testBlobSubframeFromExternalOriginIsBlocked() {
+        let url = URL(string: "blob:https://example.com/abc")!
+        XCTAssertEqual(URLPolicy.accountIntent(for: url, isMainFrame: false), .block)
         XCTAssertEqual(
-            URLPolicy.disposition(for: URL(string: "about:blank")!, isMainFrame: false),
-            .allow
+            URLPolicy.accountIntent(for: URL(string: "blob:null/abc")!, isMainFrame: false),
+            .block
         )
     }
 
     func testUnsafeSchemesAreBlockedInAnyFrame() {
-        for isMainFrame in [true, false] {
-            XCTAssertEqual(
-                URLPolicy.disposition(for: URL(string: "javascript:alert(1)")!, isMainFrame: isMainFrame),
-                .block
-            )
-            XCTAssertEqual(
-                URLPolicy.disposition(for: URL(string: "file:///tmp/example.html")!, isMainFrame: isMainFrame),
-                .block
-            )
-            XCTAssertEqual(
-                URLPolicy.disposition(for: URL(string: "data:text/html,example")!, isMainFrame: isMainFrame),
-                .block
-            )
-        }
+        let blocked = [
+            "javascript:alert(1)",
+            "file:///tmp/example.html",
+            "data:text/html,example",
+            "ftp://example.com/file",
+        ]
 
-        XCTAssertFalse(URLPolicy.canOpenExternally(URL(string: "javascript:alert(1)")!))
-        XCTAssertFalse(URLPolicy.canOpenExternally(URL(string: "file:///tmp/example.html")!))
-        XCTAssertTrue(URLPolicy.canOpenExternally(URL(string: "https://example.com/")!))
+        for isMainFrame in [true, false] {
+            for raw in blocked {
+                XCTAssertEqual(
+                    URLPolicy.accountIntent(for: URL(string: raw)!, isMainFrame: isMainFrame),
+                    .block,
+                    raw
+                )
+            }
+        }
     }
 }

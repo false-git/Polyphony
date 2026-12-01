@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AccountCommands: Commands {
     @ObservedObject var store: AccountStore
+    @ObservedObject var tabSelection: TabSelectionStore
     @ObservedObject var ui: AccountUICoordinator
     @ObservedObject var enterNewline: EnterNewlineSetting
 
@@ -19,7 +20,7 @@ struct AccountCommands: Commands {
                 }
             }
             .keyboardShortcut("e", modifiers: [.command, .shift])
-            .disabled(store.currentAccount == nil)
+            .disabled(!tabSelection.isAccountActive || store.currentAccount == nil)
 
             Button("現在のアカウントを削除…", role: .destructive) {
                 if let current = store.currentAccount {
@@ -27,7 +28,7 @@ struct AccountCommands: Commands {
                 }
             }
             .keyboardShortcut("d", modifiers: [.command, .shift, .control])
-            .disabled(store.currentAccount == nil)
+            .disabled(!tabSelection.isAccountActive || store.currentAccount == nil)
 
             Divider()
 
@@ -43,8 +44,9 @@ struct AccountCommands: Commands {
                     if let account = store.account(at: index) {
                         Button {
                             store.select(id: account.id)
+                            tabSelection.select(.account(account.id))
                         } label: {
-                            if store.selectedAccountID == account.id {
+                            if tabSelection.active == .account(account.id) {
                                 Label(account.displayName, systemImage: "checkmark")
                             } else {
                                 Text(account.displayName)

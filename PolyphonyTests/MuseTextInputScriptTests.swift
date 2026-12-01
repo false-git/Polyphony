@@ -7,11 +7,15 @@ import XCTest
 final class MuseTextInputScriptTests: XCTestCase {
     private let baseURL = URL(string: "https://muse.ai/")!
 
-    private func makeWebView(html: String) async throws -> WKWebView {
+    private func makeWebView(
+        html: String,
+        source: String = MuseTextInputScript.source,
+        baseURL: URL? = nil
+    ) async throws -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.addUserScript(
             WKUserScript(
-                source: MuseTextInputScript.source,
+                source: source,
                 injectionTime: .atDocumentEnd,
                 forMainFrameOnly: true
             )
@@ -20,7 +24,7 @@ final class MuseTextInputScriptTests: XCTestCase {
             frame: NSRect(x: 0, y: 0, width: 400, height: 300),
             configuration: configuration
         )
-        webView.loadHTMLString(html, baseURL: baseURL)
+        webView.loadHTMLString(html, baseURL: baseURL ?? self.baseURL)
 
         for _ in 0..<100 {
             try await Task.sleep(for: .milliseconds(50))
@@ -60,6 +64,221 @@ final class MuseTextInputScriptTests: XCTestCase {
         </script>
         </body></html>
         """
+    }
+
+    private var contentEditableHTML: String {
+        """
+        <!doctype html><html><body>
+        <div id="composer">
+          <div id="editor" contenteditable="true" role="textbox" aria-label="Message"></div>
+          <div id="loginEditor" contenteditable="true" role="textbox" aria-label="Password"></div>
+          <button id="send" aria-label="Send">Send</button>
+        </div>
+        <script>
+          window.clicks = 0;
+          window.siteKeydowns = 0;
+          window.loginKeydowns = 0;
+          document.getElementById('send').addEventListener('click', function (event) {
+            event.preventDefault();
+            window.clicks += 1;
+          });
+          document.getElementById('editor').addEventListener('keydown', function () {
+            window.siteKeydowns += 1;
+          });
+          document.getElementById('loginEditor').addEventListener('keydown', function () {
+            window.loginKeydowns += 1;
+          });
+        </script>
+        </body></html>
+        """
+    }
+
+    func testBrowserScriptAppliesOnNonMuseHost() async throws {
+        let webView = try await makeWebView(
+            html: composerHTML,
+            source: MuseTextInputScript.browserSource,
+            baseURL: URL(string: "https://example.com/")!
+        )
+
+        let result = try await webView.evaluateJavaScript(
+            """
+            var t = document.getElementById('message');
+            t.value = '';
+            window.clicks = 0;
+            window.siteKeydowns = 0;
+            var enter = new KeyboardEvent('keydown', {
+              key: 'Enter', code: 'Enter', keyCode: 13,
+              bubbles: true, cancelable: true
+            });
+            t.dispatchEvent(enter);
+            var ctrlEnter = new KeyboardEvent('keydown', {
+              key: 'Enter', code: 'Enter', keyCode: 13, ctrlKey: true,
+              bubbles: true, cancelable: true
+            });
+            t.dispatchEvent(ctrlEnter);
+            ({ value: t.value, clicks: window.clicks,
+               siteKeydowns: window.siteKeydowns,
+               enterPrevented: enter.defaultPrevented,
+               ctrlEnterPrevented: ctrlEnter.defaultPrevented })
+            """
+        ) as? [String: Any]
+
+        XCTAssertEqual(result?["value"] as? String, "\n")
+        XCTAssertEqual(result?["clicks"] as? Int, 1)
+        XCTAssertEqual(result?["siteKeydowns"] as? Int, 0)
+        XCTAssertEqual(result?["enterPrevented"] as? Bool, true)
+        XCTAssertEqual(result?["ctrlEnterPrevented"] as? Bool, true)
+    }
+
+    func testContentEditableEnterInsertsLineBreak() async throws {
+        let webView = try await makeWebView(
+            html: contentEditableHTML,
+            source: MuseTextInputScript.browserSource,
+            baseURL: URL(string: "https://example.com/")!
+        )
+
+        let result = try await webView.evaluateJavaScript(
+            """
+            var editor = document.getElementById('editor');
+            editor.innerHTML = '';
+            window.clicks = 0;
+            window.siteKeydowns = 0;
+            editor.focus();
+            var range = document.createRange();
+            range.selectNodeContents(editor);
+            range.collapse(false);
+            var selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            var e = new KeyboardEvent('keydown', {
+              key: 'Enter', code: 'Enter', keyCode: 13,
+              bubbles: true, cancelable: true
+            });
+            editor.dispatchEvent(e);
+            ({ html: editor.innerHTML, text: editor.innerText,
+               clicks: window.clicks, siteKeydowns: window.siteKeydowns,
+               prevented: e.defaultPrevented })
+            """
+        ) as? [String: Any]
+
+        let html = result?["html"] as? String ?? ""
+        let text = result?["text"] as? String ?? ""
+        XCTAssertTrue(html.contains("<br") || text.contains("\n"), "html=\(html) text=\(text)")
+        XCTAssertEqual(result?["clicks"] as? Int, 0)
+        XCTAssertEqual(result?["siteKeydowns"] as? Int, 0)
+        XCTAssertEqual(result?["prevented"] as? Bool, true)
+    }
+
+    func testContentEditableCtrlEnterClicksSendButton() async throws {
+        let webView = try await makeWebView(
+            html: contentEditableHTML,
+            source: MuseTextInputScript.browserSource,
+            baseURL: URL(string: "https://example.com/")!
+        )
+
+        let result = try await webView.evaluateJavaScript(
+            """
+            var editor = document.getElementById('editor');
+            editor.innerHTML = '';
+            window.clicks = 0;
+            window.siteKeydowns = 0;
+            editor.focus();
+            var range = document.createRange();
+            range.selectNodeContents(editor);
+            range.collapse(false);
+            var selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            var e = new KeyboardEvent('keydown', {
+              key: 'Enter', code: 'Enter', keyCode: 13, ctrlKey: true,
+              bubbles: true, cancelable: true
+            });
+            editor.dispatchEvent(e);
+            ({ html: editor.innerHTML, clicks: window.clicks,
+               siteKeydowns: window.siteKeydowns, prevented: e.defaultPrevented })
+            """
+        ) as? [String: Any]
+
+        XCTAssertEqual(result?["html"] as? String, "")
+        XCTAssertEqual(result?["clicks"] as? Int, 1)
+        XCTAssertEqual(result?["siteKeydowns"] as? Int, 0)
+        XCTAssertEqual(result?["prevented"] as? Bool, true)
+    }
+
+    func testContentEditableToggleOffLeavesWebDefault() async throws {
+        let webView = try await makeWebView(
+            html: contentEditableHTML,
+            source: MuseTextInputScript.browserSource,
+            baseURL: URL(string: "https://example.com/")!
+        )
+
+        let result = try await webView.evaluateJavaScript(
+            """
+            window.__polyphonySetEnterNewlineEnabled(false);
+            var editor = document.getElementById('editor');
+            editor.innerHTML = '';
+            window.clicks = 0;
+            window.siteKeydowns = 0;
+            editor.focus();
+            var enter = new KeyboardEvent('keydown', {
+              key: 'Enter', code: 'Enter', keyCode: 13,
+              bubbles: true, cancelable: true
+            });
+            editor.dispatchEvent(enter);
+            var ctrlEnter = new KeyboardEvent('keydown', {
+              key: 'Enter', code: 'Enter', keyCode: 13, ctrlKey: true,
+              bubbles: true, cancelable: true
+            });
+            editor.dispatchEvent(ctrlEnter);
+            ({ html: editor.innerHTML, clicks: window.clicks,
+               siteKeydowns: window.siteKeydowns,
+               enterPrevented: enter.defaultPrevented,
+               ctrlEnterPrevented: ctrlEnter.defaultPrevented })
+            """
+        ) as? [String: Any]
+
+        XCTAssertEqual(result?["html"] as? String, "")
+        XCTAssertEqual(result?["clicks"] as? Int, 0)
+        XCTAssertEqual(result?["siteKeydowns"] as? Int, 2)
+        XCTAssertEqual(result?["enterPrevented"] as? Bool, false)
+        XCTAssertEqual(result?["ctrlEnterPrevented"] as? Bool, false)
+    }
+
+    func testContentEditableLoginFieldIsNotHandled() async throws {
+        let webView = try await makeWebView(
+            html: contentEditableHTML,
+            source: MuseTextInputScript.browserSource,
+            baseURL: URL(string: "https://example.com/")!
+        )
+
+        let result = try await webView.evaluateJavaScript(
+            """
+            var editor = document.getElementById('loginEditor');
+            editor.innerHTML = '';
+            window.clicks = 0;
+            window.loginKeydowns = 0;
+            editor.focus();
+            var range = document.createRange();
+            range.selectNodeContents(editor);
+            range.collapse(false);
+            var selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            var e = new KeyboardEvent('keydown', {
+              key: 'Enter', code: 'Enter', keyCode: 13,
+              bubbles: true, cancelable: true
+            });
+            editor.dispatchEvent(e);
+            ({ html: editor.innerHTML, clicks: window.clicks,
+               loginKeydowns: window.loginKeydowns,
+               prevented: e.defaultPrevented })
+            """
+        ) as? [String: Any]
+
+        XCTAssertEqual(result?["html"] as? String, "")
+        XCTAssertEqual(result?["clicks"] as? Int, 0)
+        XCTAssertEqual(result?["loginKeydowns"] as? Int, 1)
+        XCTAssertEqual(result?["prevented"] as? Bool, false)
     }
 
     func testPlainEnterInsertsNewlineAndDoesNotTriggerSiteHandler() async throws {
