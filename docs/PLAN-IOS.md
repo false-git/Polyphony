@@ -1,9 +1,9 @@
 # iOS 実装プラン：PolyphonyIOS（M5）
 
-- 対象 SPEC：`docs/SPEC.md` v0.22（§12 iOS 版、§10 AC-29〜AC-34）
+- 対象 SPEC：`docs/SPEC.md` v0.23（§12 iOS 版、§10 AC-29〜AC-35）
 - 前提：macOS 版 M4-5 完了。Xcode 27、iOS 27 SDK、Swift 6 言語モード、XcodeGen
 - 作成日：2026-12-01
-- 状態：**M5.1 実装完了**（iOS シミュレータで起動・画面確認済み。実機の Muse 動画確認はユーザー確認待ち）
+- 状態：**M5.2 実装完了**（iOS シミュレータで iPhone/iPad の画面確認済み。実機の Muse 動画確認はユーザー確認待ち）
 - 作業ブランチ：`ios`（`main` から作成。push・main マージは指示があるまで行わない）
 - 参考：なし。外部実装は参照しない
 
@@ -20,6 +20,7 @@ macOS 版のアカウント分離・ブラウザタブ・URL ポリシー・保�
 - 共通ロジックの iOS ターゲットへの再利用
 - iOS 用 AppIcon（既存画像から生成、1024 marketing を含む）
 - iOS のインライン動画再生ポリシー（Muse のエージェント表示対策）
+- 狭い画面で「Enterで改行」の文字ラベルを隠し、スイッチだけにするレスポンシブ表示
 - macOS テストの維持と iOS ビルド確認
 - `docs/SPEC.md` / `docs/PLAN-IOS.md` / `docs/INSTALL-IOS.md` の整備
 
@@ -115,7 +116,15 @@ iOS から除外するもの:
 - `isElementFullscreenEnabled` は今回は iOS でも true のままにする。インライン再生で直らない場合の次の候補として、iOS のみ false にする案を残す（今回は適用しない）。
 - 検証は iOS シミュレータで起動・スクリーンショットまで行う。実 Muse ログイン後のエージェント動画はユーザー確認待ち。
 
-### 3.7 アイコン
+### 3.7 タブバーの幅対応（M5.2）
+
+- `IOSTabBar` の横幅を測定し、`EnterNewlineLabelPolicy.shouldShowEnterNewlineLabel(width:)` でラベル表示を決める。
+- しきい値は 560pt。560pt 未満（iPhone 縦向き程度）では「Enterで改行」の文字を隠し、トグルスイッチだけを残す。560pt 以上（iPad、iPhone 横向きなど）ではラベルを表示する。
+- スイッチの `accessibilityLabel` は「Enterで改行」のまま維持する。文字ラベルは `accessibilityHidden(true)` にして VoiceOver の重複読み上げを避ける。
+- 幅の測定は `.onGeometryChange` を使い、`@State` の更新は幅が 0.5pt 以上変化したときだけ行う。タブ領域は `ScrollView` が残り幅を使う。
+- 判定は純粋関数として共有コードに置き、macOS テストから検証できるようにする。
+
+### 3.8 アイコン
 
 - 既存の 1024×1024 AppIcon から iOS 用の 20 / 29 / 40 / 60 / 76 / 83.5 / 1024 px を生成
 - `PolyphonyIOS/Assets.xcassets/AppIcon.appiconset` に iPhone / iPad / ios-marketing を設定
@@ -131,6 +140,7 @@ iOS から除外するもの:
   - `xcodebuild -project Polyphony.xcodeproj -scheme PolyphonyIOS -destination "generic/platform=iOS" -derivedDataPath .build/ios CODE_SIGNING_ALLOWED=NO build`
   - iOS Simulator（iPhone 18 Pro、UDID `C3D4E3C1-8BC8-4247-A43E-32BD9EBB32F0`）向けにビルド
   - `simctl install` / `launch` / `screenshot` で起動と主要画面を確認
+  - iPhone 18 Pro（縦向き、狭い幅）でスイッチのみ、iPad Pro 13-inch（広い幅）でラベル表示をスクリーンショット確認
 - iOS 用 UI テストターゲットは作らず、共通ロジックは macOS の単体テストで担保する
 
 ## 5. 受け入れ条件
@@ -143,6 +153,7 @@ SPEC §10 の AC-29〜AC-34 に対応する。
 - **AC-32** iPad で同じ画面を広げて使え、1024 marketing を含む iOS AppIcon がある
 - **AC-33** iOS ターゲット追加後も macOS の全テストが成功する
 - **AC-34** iOS の WKWebView がインライン動画再生を許可し、Muse のエージェント動画が全画面プレイヤーに切り替わらない設定になっている。macOS の設定は変わらない
+- **AC-35** iOS のタブバー幅が 560pt 未満では「Enterで改行」の文字を隠してスイッチだけを表示し、560pt 以上ではラベルを表示する。accessibilityLabel は常に「Enterで改行」
 
 ## 6. リスクと未確認
 
@@ -155,6 +166,7 @@ SPEC §10 の AC-29〜AC-34 に対応する。
 | iOS の WebKit 挙動差 | 共通の WebViewModel / URLPolicy を使い、macOS テストでロジックを担保。実機確認待ち |
 | インライン再生で Muse の全画面表示が直らない | 次の候補として iOS のみ `isElementFullscreenEnabled = false` を検討。今回は適用しない |
 | iOS の自動再生を許可する影響 | Muse のエージェント表示対策として iOS のみ設定。macOS は変更しない |
+| 幅の測定による再レイアウト | `.onGeometryChange` で幅の変化が 0.5pt を超えたときだけ `@State` を更新し、しきい値の純粋関数で表示を決める |
 
 ## 7. 報告時に確認する項目
 

@@ -33,7 +33,7 @@ xcodebuild -project Polyphony.xcodeproj \
   CODE_SIGNING_ALLOWED=NO build
 ```
 
-実機へのインストール手順は [`docs/INSTALL-IOS.md`](docs/INSTALL-IOS.md)、設計は [`docs/PLAN-IOS.md`](docs/PLAN-IOS.md) を参照してください。iOS では Muse のエージェント動画を全画面にせず、インラインで再生する設定にしています。
+実機へのインストール手順は [`docs/INSTALL-IOS.md`](docs/INSTALL-IOS.md)、設計は [`docs/PLAN-IOS.md`](docs/PLAN-IOS.md) を参照してください。iOS では Muse のエージェント動画を全画面にせず、インラインで再生する設定にしています。狭い画面では「Enterで改行」の文字を隠し、スイッチだけを表示します。
 
 ## ビルドとテスト
 

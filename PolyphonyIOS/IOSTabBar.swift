@@ -12,14 +12,26 @@ struct IOSTabBar: View {
     let onCloseBrowserTab: (BrowserTab) -> Void
     let onRenameAccount: (Account) -> Void
 
+    @State private var availableWidth: CGFloat = 0
+
     var body: some View {
         HStack(spacing: 8) {
-            Toggle("Enterで改行", isOn: $enterNewlineEnabled)
-                .toggleStyle(.switch)
-                .font(.caption)
-                .fixedSize()
-                .accessibilityLabel("Enterで改行")
-                .accessibilityValue(enterNewlineEnabled ? "オン" : "オフ")
+            HStack(spacing: 6) {
+                if EnterNewlineLabelPolicy.shouldShowEnterNewlineLabel(width: availableWidth) {
+                    Text("Enterで改行")
+                        .font(.caption)
+                        .fixedSize()
+                        .accessibilityHidden(true)
+                }
+
+                Toggle("", isOn: $enterNewlineEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .fixedSize()
+                    .accessibilityLabel("Enterで改行")
+                    .accessibilityValue(enterNewlineEnabled ? "オン" : "オフ")
+            }
+            .fixedSize()
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
@@ -59,6 +71,13 @@ struct IOSTabBar: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(Color(uiColor: .secondarySystemBackground))
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            if abs(availableWidth - width) > 0.5 {
+                availableWidth = width
+            }
+        }
     }
 
     private func browserTitle(for tab: BrowserTab) -> String {
