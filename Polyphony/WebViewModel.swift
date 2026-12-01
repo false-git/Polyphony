@@ -1,4 +1,3 @@
-import AppKit
 import Combine
 import Foundation
 import os
@@ -27,6 +26,7 @@ final class WebViewModel: NSObject, ObservableObject {
     private static let museHomeURL = URL(string: "https://muse.ai/")!
     private let initialURL: URL?
     private var onURLChange: ((URL?) -> Void)?
+    private var onOpenInBrowserTab: ((URL) -> Void)?
     private var hasLoadedInitialPage = false
     private(set) var isEnterNewlineEnabled = true
 
@@ -78,6 +78,10 @@ final class WebViewModel: NSObject, ObservableObject {
 
     func setURLChangeHandler(_ handler: ((URL?) -> Void)?) {
         onURLChange = handler
+    }
+
+    func setOpenInBrowserTabHandler(_ handler: ((URL) -> Void)?) {
+        onOpenInBrowserTab = handler
     }
 
     func setEnterNewlineEnabled(_ enabled: Bool) {
@@ -170,7 +174,7 @@ final class WebViewModel: NSObject, ObservableObject {
         let nsError = error as NSError
 
         // 自前のポリシー判定でキャンセルしたナビゲーション。外部リンクを
-        // ブラウザで開いただけでエラー画面を出さない。
+        // ブラウザタブで開いただけでエラー画面を出さない。
         if nsError.domain == "WebKitErrorDomain", nsError.code == 102 {
             navigationLogger.debug("ignored policy cancellation host=\(url?.host ?? "-", privacy: .public)")
             isLoading = false
@@ -213,19 +217,18 @@ extension WebViewModel: WKNavigationDelegate {
             return
         }
 
-        guard let targetFrame = navigationAction.targetFrame else {
-            // 新しいウィンドウ。ここでは安全な URL だけ通し、実際の扱いは
-            // WKUIDelegate の createWebViewWith で決める。
-            decisionHandler(URLPolicy.canOpenExternally(url) ? .allow : .cancel)
-            return
-        }
-
-        switch URLPolicy.disposition(for: url, isMainFrame: targetFrame.isMainFrame) {
+        let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+        switch URLPolicy.accountIntent(for: url, isMainFrame: isMainFrame) {
         case .allow:
             decisionHandler(.allow)
-        case .openExternally:
-            NSWorkspace.shared.open(url)
-            decisionHandler(.cancel)
+        case .openInBrowserTab(let targetURL):
+            if navigationAction.targetFrame == nil {
+                // 新しいウィンドウ要求。実際のタブ作成は createWebViewWith で行う。
+                decisionHandler(.allow)
+            } else {
+                onOpenInBrowserTab?(targetURL)
+                decisionHandler(.cancel)
+            }
         case .block:
             decisionHandler(.cancel)
         }
@@ -286,10 +289,16 @@ extension WebViewModel: WKUIDelegate {
             return nil
         }
 
-        if URLPolicy.isAllowed(url) {
-            webView.load(navigationAction.request)
-        } else if URLPolicy.canOpenExternally(url) {
-            NSWorkspace.shared.open(url)
+        switch URLPolicy.accountIntent(for: url, isMainFrame: true) {
+        case .allow:
+            // about:blank の新しいウィンドウは従来どおり開かない。
+            if URLPolicy.isAllowed(url) {
+                webView.load(navigationAction.request)
+            }
+        case .openInBrowserTab(let targetURL):
+            onOpenInBrowserTab?(targetURL)
+        case .block:
+            break
         }
         return nil
     }

@@ -73,6 +73,11 @@ final class BrowserSessionStore {
         return session
     }
 
+    /// ブラウザタブを作成した直後に、最初に開く URL を保存する。
+    func setInitialURL(_ url: URL, for id: UUID) {
+        lastURLStore.setLastURL(url, for: id)
+    }
+
     @discardableResult
     func removeSession(for id: UUID) -> BrowserSession? {
         let session = sessions.removeValue(forKey: id)

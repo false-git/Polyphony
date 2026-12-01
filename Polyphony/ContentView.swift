@@ -45,6 +45,14 @@ struct ContentView: View {
         }
         .onAppear {
             sessionStore.setEnterNewlineEnabled(enterNewlineSetting.isEnabled)
+            let opener = BrowserTabOpener(
+                browserTabs: browserTabs,
+                browserSessionStore: browserSessionStore,
+                tabSelection: tabSelection
+            )
+            sessionStore.setOpenInBrowserTabHandler { url in
+                opener.open(url)
+            }
             installDeleteShortcutMonitor()
             restoreTabSelectionIfNeeded()
         }
