@@ -8,7 +8,6 @@ struct AccountTabBar: View {
     @Binding var enterNewlineEnabled: Bool
     let activeTab: AppTab?
     let onAddAccount: () -> Void
-    let onAddBrowserTab: () -> Void
     let onSelectAccount: (Account) -> Void
     let onSelectBrowserTab: (BrowserTab) -> Void
     let onRename: (Account) -> Void
@@ -83,25 +82,19 @@ struct AccountTabBar: View {
                 .padding(.trailing, 2)
                 .accessibilityIdentifier("accountCount")
 
-            Menu {
-                Button("Museアカウント…") {
-                    onAddAccount()
-                }
-                .disabled(!store.canAddAccount)
-
-                Button("ブラウザタブ") {
-                    onAddBrowserTab()
-                }
-            } label: {
+            Button(action: onAddAccount) {
                 Image(systemName: "plus")
                     .frame(width: 22, height: 22)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(store.canAddAccount ? "タブを追加" : "ブラウザタブを追加できます（Museアカウントは 5 件まで）")
-            .accessibilityLabel("タブを追加")
-            .accessibilityIdentifier("addTabMenu")
+            .buttonStyle(.borderless)
+            .disabled(!store.canAddAccount)
+            .help(store.canAddAccount ? "Museアカウントを追加" : "Museアカウントは 5 件までです")
+            .accessibilityRepresentation {
+                Button("Museアカウントを追加", action: onAddAccount)
+                    .accessibilityValue(store.canAddAccount ? "追加できます" : "上限です")
+                    .accessibilityIdentifier("addAccountButton")
+                    .disabled(!store.canAddAccount)
+            }
 
             Button {
                 if let current = store.currentAccount {
@@ -154,7 +147,7 @@ struct AccountTabBar: View {
 
     private func browserTitle(for tab: BrowserTab) -> String {
         let index = browserTabs.tabs.firstIndex(where: { $0.id == tab.id }) ?? 0
-        return "ブラウザ \(index + 1)"
+        return tab.displayTitle(fallbackIndex: index)
     }
 }
 
@@ -230,6 +223,7 @@ private struct BrowserTabButton: View {
                     Text(title)
                         .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
                         .lineLimit(1)
+                        .truncationMode(.tail)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())

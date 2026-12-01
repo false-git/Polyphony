@@ -24,7 +24,6 @@ struct ContentView: View {
                 enterNewlineEnabled: $enterNewlineSetting.isEnabled,
                 activeTab: tabSelection.active,
                 onAddAccount: presentAddAccount,
-                onAddBrowserTab: addBrowserTab,
                 onSelectAccount: selectAccount,
                 onSelectBrowserTab: selectBrowserTab,
                 onRename: presentEdit,
@@ -46,6 +45,10 @@ struct ContentView: View {
         }
         .onAppear {
             sessionStore.setEnterNewlineEnabled(enterNewlineSetting.isEnabled)
+            browserSessionStore.setEnterNewlineEnabled(enterNewlineSetting.isEnabled)
+            browserSessionStore.setTitleChangeHandler { [browserTabs] id, title in
+                browserTabs.updateTitle(title, for: id)
+            }
             let opener = BrowserTabOpener(
                 browserTabs: browserTabs,
                 browserSessionStore: browserSessionStore,
@@ -65,6 +68,7 @@ struct ContentView: View {
         }
         .onChange(of: enterNewlineSetting.isEnabled) { _, enabled in
             sessionStore.setEnterNewlineEnabled(enabled)
+            browserSessionStore.setEnterNewlineEnabled(enabled)
         }
         .sheet(item: $ui.editorRequest) { request in
             AccountEditorSheet(request: request) { request, name, email in

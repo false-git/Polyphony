@@ -1,7 +1,20 @@
 import Foundation
 
 enum MuseTextInputScript {
-    static let source = """
+    /// Muse アカウントタブ用。Muse のホストとログイン画面だけに適用する。
+    static let source = template.replacingOccurrences(
+        of: "__RESTRICT_TO_MUSE_HOSTS__",
+        with: "true"
+    )
+
+    /// 通常のブラウザタブ用。ホストを問わず textarea に適用する。
+    /// ログイン入力欄と認証パスは除外する。
+    static let browserSource = template.replacingOccurrences(
+        of: "__RESTRICT_TO_MUSE_HOSTS__",
+        with: "false"
+    )
+
+    private static let template = """
     (() => {
       if (window.__polyphonyTextInputInstalled) return;
       window.__polyphonyTextInputInstalled = true;
@@ -9,9 +22,12 @@ enum MuseTextInputScript {
         window.__polyphonyEnterNewlineEnabled = !!enabled;
       };
 
+      const restrictToMuseHosts = __RESTRICT_TO_MUSE_HOSTS__;
       const host = (location.hostname || '').toLowerCase();
-      if (!(host === 'muse.ai' || host.endsWith('.muse.ai'))) return;
-      if (host.startsWith('auth.') || host.includes('.auth.')) return;
+      if (restrictToMuseHosts) {
+        if (!(host === 'muse.ai' || host.endsWith('.muse.ai'))) return;
+        if (host.startsWith('auth.') || host.includes('.auth.')) return;
+      }
       if (/(^|\\/)(login|signin|auth|oauth|logout)(\\/|$)/i.test(location.pathname || '')) return;
 
       const isTextarea = (el) => el instanceof HTMLTextAreaElement;

@@ -21,7 +21,7 @@ final class BrowserSessionStoreTests: XCTestCase {
         }
     }
 
-    func testBrowserModeDoesNotInjectMuseTextInputScript() {
+    func testBothModesInjectTextInputAndTitleScripts() {
         let browserModel = WebViewModel(
             dataStore: WKWebsiteDataStore.default(),
             mode: .browser
@@ -31,8 +31,67 @@ final class BrowserSessionStoreTests: XCTestCase {
             mode: .museAccount
         )
 
-        XCTAssertTrue(browserModel.webView.configuration.userContentController.userScripts.isEmpty)
-        XCTAssertEqual(museModel.webView.configuration.userContentController.userScripts.count, 1)
+        XCTAssertEqual(browserModel.webView.configuration.userContentController.userScripts.count, 2)
+        XCTAssertEqual(museModel.webView.configuration.userContentController.userScripts.count, 2)
+    }
+
+    func testEnterNewlineSettingAppliesToBrowserSessions() {
+        withDefaults { defaults in
+            let lastURLStore = BrowserLastURLStore(defaults: defaults)
+            let store = BrowserSessionStore(lastURLStore: lastURLStore)
+            store.setEnterNewlineEnabled(false)
+
+            let first = store.session(for: UUID())
+            XCTAssertFalse(first.model.isEnterNewlineEnabled)
+
+            let second = store.session(for: UUID())
+            XCTAssertFalse(second.model.isEnterNewlineEnabled)
+
+            store.setEnterNewlineEnabled(true)
+            XCTAssertTrue(first.model.isEnterNewlineEnabled)
+            XCTAssertTrue(second.model.isEnterNewlineEnabled)
+        }
+    }
+
+    func testTitleChangeHandlerReceivesInitialAndChangedTitle() async throws {
+        let suiteName = "net.wizard-limit.polyphony.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defer {
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+
+        let lastURLStore = BrowserLastURLStore(defaults: defaults)
+        let store = BrowserSessionStore(lastURLStore: lastURLStore)
+        let id = UUID()
+        let firstTitle = expectation(description: "first title")
+        let secondTitle = expectation(description: "changed title")
+        var sawFirst = false
+        var sawSecond = false
+
+        store.setTitleChangeHandler { _, title in
+            if title == "First", !sawFirst {
+                sawFirst = true
+                firstTitle.fulfill()
+            }
+            if title == "Second", !sawSecond {
+                sawSecond = true
+                secondTitle.fulfill()
+            }
+        }
+
+        let session = store.session(for: id)
+        session.model.webView.loadHTMLString(
+            "<html><head><title>First</title></head><body><textarea></textarea></body></html>",
+            baseURL: URL(string: "https://example.com/")!
+        )
+
+        await fulfillment(of: [firstTitle], timeout: 5)
+        XCTAssertEqual(session.model.pageTitle, "First")
+
+        try await session.model.webView.evaluateJavaScript("document.title = 'Second'")
+        await fulfillment(of: [secondTitle], timeout: 5)
+        XCTAssertEqual(session.model.pageTitle, "Second")
     }
 
     func testRecreateSessionKeepsURLAndCreatesNewModel() {

@@ -3,7 +3,22 @@ import Foundation
 
 struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
+    var title: String?
     let createdAt: Date
+
+    init(id: UUID, createdAt: Date, title: String? = nil) {
+        self.id = id
+        self.createdAt = createdAt
+        self.title = title
+    }
+
+    /// タブに表示する名前。title が空なら「ブラウザ N」。
+    func displayTitle(fallbackIndex: Int) -> String {
+        let fallback = "ブラウザ \(fallbackIndex + 1)"
+        guard let title else { return fallback }
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? fallback : trimmed
+    }
 }
 
 /// ブラウザタブの一覧と選択状態を UserDefaults に保存する。
@@ -62,6 +77,15 @@ final class BrowserTabStore: ObservableObject {
         persistSelection()
     }
 
+    func updateTitle(_ raw: String?, for id: UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = (trimmed?.isEmpty == false) ? trimmed : nil
+        guard tabs[index].title != title else { return }
+        tabs[index].title = title
+        persistTabs()
+    }
+
     /// タブを閉じる。選択中なら次のタブ、なければ直前のタブへ移る。
     @discardableResult
     func remove(id: UUID) -> Bool {
@@ -117,9 +141,13 @@ final class BrowserTabStore: ObservableObject {
     }
 
     private func persist() {
+        persistTabs()
+        persistSelection()
+    }
+
+    private func persistTabs() {
         guard let data = try? JSONEncoder().encode(tabs) else { return }
         defaults.set(data, forKey: Key.tabs)
-        persistSelection()
     }
 
     private func persistSelection() {

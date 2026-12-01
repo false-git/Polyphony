@@ -60,6 +60,35 @@ final class BrowserTabStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.tabs.map(\.id), [existing.id])
     }
 
+    func testTitlePersistsAndEmptyTitleFallsBackToNil() {
+        let store = BrowserTabStore(defaults: defaults)
+        let tab = store.add()
+
+        store.updateTitle("Example Page", for: tab.id)
+        XCTAssertEqual(store.tabs.first?.title, "Example Page")
+
+        let reloaded = BrowserTabStore(defaults: defaults)
+        XCTAssertEqual(reloaded.tabs.first?.title, "Example Page")
+
+        store.updateTitle("   ", for: tab.id)
+        XCTAssertNil(store.tabs.first?.title)
+
+        let reloadedAgain = BrowserTabStore(defaults: defaults)
+        XCTAssertNil(reloadedAgain.tabs.first?.title)
+    }
+
+    func testDisplayTitleUsesTitleOrBrowserNumberFallback() {
+        let tab = BrowserTab(id: UUID(), createdAt: Date())
+        XCTAssertEqual(tab.displayTitle(fallbackIndex: 0), "ブラウザ 1")
+
+        var titled = tab
+        titled.title = "Example Page"
+        XCTAssertEqual(titled.displayTitle(fallbackIndex: 2), "Example Page")
+
+        titled.title = "   "
+        XCTAssertEqual(titled.displayTitle(fallbackIndex: 2), "ブラウザ 3")
+    }
+
     func testSelectPersistsAndIgnoresUnknownIdentifier() {
         let store = BrowserTabStore(defaults: defaults)
         let first = store.add()

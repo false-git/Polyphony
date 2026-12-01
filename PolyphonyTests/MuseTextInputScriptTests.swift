@@ -7,11 +7,15 @@ import XCTest
 final class MuseTextInputScriptTests: XCTestCase {
     private let baseURL = URL(string: "https://muse.ai/")!
 
-    private func makeWebView(html: String) async throws -> WKWebView {
+    private func makeWebView(
+        html: String,
+        source: String = MuseTextInputScript.source,
+        baseURL: URL? = nil
+    ) async throws -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.addUserScript(
             WKUserScript(
-                source: MuseTextInputScript.source,
+                source: source,
                 injectionTime: .atDocumentEnd,
                 forMainFrameOnly: true
             )
@@ -20,7 +24,7 @@ final class MuseTextInputScriptTests: XCTestCase {
             frame: NSRect(x: 0, y: 0, width: 400, height: 300),
             configuration: configuration
         )
-        webView.loadHTMLString(html, baseURL: baseURL)
+        webView.loadHTMLString(html, baseURL: baseURL ?? self.baseURL)
 
         for _ in 0..<100 {
             try await Task.sleep(for: .milliseconds(50))
@@ -60,6 +64,43 @@ final class MuseTextInputScriptTests: XCTestCase {
         </script>
         </body></html>
         """
+    }
+
+    func testBrowserScriptAppliesOnNonMuseHost() async throws {
+        let webView = try await makeWebView(
+            html: composerHTML,
+            source: MuseTextInputScript.browserSource,
+            baseURL: URL(string: "https://example.com/")!
+        )
+
+        let result = try await webView.evaluateJavaScript(
+            """
+            var t = document.getElementById('message');
+            t.value = '';
+            window.clicks = 0;
+            window.siteKeydowns = 0;
+            var enter = new KeyboardEvent('keydown', {
+              key: 'Enter', code: 'Enter', keyCode: 13,
+              bubbles: true, cancelable: true
+            });
+            t.dispatchEvent(enter);
+            var ctrlEnter = new KeyboardEvent('keydown', {
+              key: 'Enter', code: 'Enter', keyCode: 13, ctrlKey: true,
+              bubbles: true, cancelable: true
+            });
+            t.dispatchEvent(ctrlEnter);
+            ({ value: t.value, clicks: window.clicks,
+               siteKeydowns: window.siteKeydowns,
+               enterPrevented: enter.defaultPrevented,
+               ctrlEnterPrevented: ctrlEnter.defaultPrevented })
+            """
+        ) as? [String: Any]
+
+        XCTAssertEqual(result?["value"] as? String, "\n")
+        XCTAssertEqual(result?["clicks"] as? Int, 1)
+        XCTAssertEqual(result?["siteKeydowns"] as? Int, 0)
+        XCTAssertEqual(result?["enterPrevented"] as? Bool, true)
+        XCTAssertEqual(result?["ctrlEnterPrevented"] as? Bool, true)
     }
 
     func testPlainEnterInsertsNewlineAndDoesNotTriggerSiteHandler() async throws {

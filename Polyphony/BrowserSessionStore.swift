@@ -65,6 +65,8 @@ final class BrowserSession {
 final class BrowserSessionStore {
     private var sessions: [UUID: BrowserSession] = [:]
     private let lastURLStore: BrowserLastURLStore
+    private(set) var isEnterNewlineEnabled = true
+    private var titleChangeHandler: ((UUID, String?) -> Void)?
 
     init(lastURLStore: BrowserLastURLStore = BrowserLastURLStore()) {
         self.lastURLStore = lastURLStore
@@ -75,8 +77,34 @@ final class BrowserSessionStore {
             return existing
         }
         let session = BrowserSession(id: id, lastURLStore: lastURLStore)
+        session.model.setEnterNewlineEnabled(isEnterNewlineEnabled)
+        configureTitleHandler(for: session)
         sessions[id] = session
         return session
+    }
+
+    func setEnterNewlineEnabled(_ enabled: Bool) {
+        isEnterNewlineEnabled = enabled
+        for session in sessions.values {
+            session.model.setEnterNewlineEnabled(enabled)
+        }
+    }
+
+    func setTitleChangeHandler(_ handler: ((UUID, String?) -> Void)?) {
+        titleChangeHandler = handler
+        for session in sessions.values {
+            configureTitleHandler(for: session)
+            if let title = session.model.pageTitle {
+                handler?(session.id, title)
+            }
+        }
+    }
+
+    private func configureTitleHandler(for session: BrowserSession) {
+        let id = session.id
+        session.model.setTitleChangeHandler { [weak self] title in
+            self?.titleChangeHandler?(id, title)
+        }
     }
 
     /// ブラウザタブを作成した直後に、最初に開く URL を保存する。
@@ -102,6 +130,8 @@ final class BrowserSessionStore {
         }
 
         let session = BrowserSession(id: id, lastURLStore: lastURLStore)
+        session.model.setEnterNewlineEnabled(isEnterNewlineEnabled)
+        configureTitleHandler(for: session)
         sessions[id] = session
         return session
     }

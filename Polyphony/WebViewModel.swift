@@ -5,6 +5,24 @@ import WebKit
 
 private let navigationLogger = Logger(subsystem: "net.wizard-limit.polyphony", category: "navigation")
 
+/// WKUserContentController はメッセージハンドラを強参照するため、
+/// WebViewModel への循環参照を避けるための弱参照プロキシ。
+@MainActor
+private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var target: WebViewModel?
+
+    init(target: WebViewModel) {
+        self.target = target
+    }
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) {
+        target?.userContentController(userContentController, didReceive: message)
+    }
+}
+
 enum WebViewMode: Equatable, Sendable {
     case museAccount
     case browser
@@ -18,15 +36,19 @@ final class WebViewModel: NSObject, ObservableObject {
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
     @Published private(set) var currentURL: URL?
+    @Published private(set) var pageTitle: String?
 
     let webView: WKWebView
     let mode: WebViewMode
     let dataStore: WKWebsiteDataStore
 
+    static let titleMessageHandlerName = "polyphonyTitle"
+
     private static let museHomeURL = URL(string: "https://muse.ai/")!
     private let initialURL: URL?
     private var onURLChange: ((URL?) -> Void)?
     private var onOpenInBrowserTab: ((URL) -> Void)?
+    private var onTitleChange: ((String?) -> Void)?
     private var hasLoadedInitialPage = false
     private(set) var isEnterNewlineEnabled = true
 
@@ -41,18 +63,26 @@ final class WebViewModel: NSObject, ObservableObject {
         self.initialURL = initialURL
         self.onURLChange = onURLChange
 
+        let controller = WKUserContentController()
+        controller.addUserScript(
+            WKUserScript(
+                source: mode == .museAccount ? MuseTextInputScript.source : MuseTextInputScript.browserSource,
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: true
+            )
+        )
+        controller.addUserScript(
+            WKUserScript(
+                source: Self.titleObserverScript,
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: true
+            )
+        )
+
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = dataStore
         configuration.preferences.isElementFullscreenEnabled = true
-        if mode == .museAccount {
-            configuration.userContentController.addUserScript(
-                WKUserScript(
-                    source: MuseTextInputScript.source,
-                    injectionTime: .atDocumentEnd,
-                    forMainFrameOnly: true
-                )
-            )
-        }
+        configuration.userContentController = controller
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
@@ -61,6 +91,10 @@ final class WebViewModel: NSObject, ObservableObject {
         self.webView = webView
         super.init()
 
+        controller.add(
+            WeakScriptMessageHandler(target: self),
+            name: Self.titleMessageHandlerName
+        )
         webView.navigationDelegate = self
         webView.uiDelegate = self
     }
@@ -84,13 +118,19 @@ final class WebViewModel: NSObject, ObservableObject {
         onOpenInBrowserTab = handler
     }
 
+    func setTitleChangeHandler(_ handler: ((String?) -> Void)?) {
+        onTitleChange = handler
+        if let pageTitle {
+            handler?(pageTitle)
+        }
+    }
+
     func setEnterNewlineEnabled(_ enabled: Bool) {
         isEnterNewlineEnabled = enabled
         applyEnterNewlineSetting()
     }
 
     private func applyEnterNewlineSetting() {
-        guard mode == .museAccount else { return }
         let value = isEnterNewlineEnabled ? "true" : "false"
         webView.evaluateJavaScript(
             "window.__polyphonySetEnterNewlineEnabled && window.__polyphonySetEnterNewlineEnabled(\(value));",
@@ -170,6 +210,41 @@ final class WebViewModel: NSObject, ObservableObject {
         }
     }
 
+    private func updatePageTitle(_ raw: String?) {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = (trimmed?.isEmpty == false) ? trimmed : nil
+        guard pageTitle != title else { return }
+        pageTitle = title
+        onTitleChange?(title)
+    }
+
+    private static let titleObserverScript = """
+    (() => {
+      if (window.__polyphonyTitleObserverInstalled) return;
+      window.__polyphonyTitleObserverInstalled = true;
+      const notify = () => {
+        try {
+          window.webkit.messageHandlers.polyphonyTitle.postMessage(document.title || '');
+        } catch (e) {}
+      };
+      const start = () => {
+        notify();
+        const target = document.head || document.documentElement;
+        if (!target) return;
+        new MutationObserver(notify).observe(target, {
+          childList: true,
+          subtree: true,
+          characterData: true
+        });
+      };
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', start, { once: true });
+      } else {
+        start();
+      }
+    })();
+    """
+
     private func fail(_ error: Error, url: URL?) {
         let nsError = error as NSError
 
@@ -245,6 +320,7 @@ extension WebViewModel: WKNavigationDelegate {
         refreshNavigationState()
         applyEnterNewlineSetting()
         updateCurrentURL(webView.url)
+        updatePageTitle(webView.title)
         onURLChange?(webView.url)
     }
 
@@ -253,6 +329,7 @@ extension WebViewModel: WKNavigationDelegate {
         refreshNavigationState()
         applyEnterNewlineSetting()
         updateCurrentURL(webView.url)
+        updatePageTitle(webView.title)
         onURLChange?(webView.url)
     }
 
@@ -266,6 +343,16 @@ extension WebViewModel: WKNavigationDelegate {
         withError error: Error
     ) {
         fail(error, url: webView.url)
+    }
+}
+
+extension WebViewModel: WKScriptMessageHandler {
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) {
+        guard message.name == Self.titleMessageHandlerName else { return }
+        updatePageTitle(message.body as? String)
     }
 }
 
