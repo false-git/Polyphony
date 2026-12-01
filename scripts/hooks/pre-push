@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+#
+# main への直接 push を防ぐ pre-push フック。
+#
+# このフックは事故防止用です。git push --no-verify を使えば回避できますが、
+# 通常の運用では使わないでください。private リポジトリでは GitHub の
+# ブランチ保護が使えないため、フックで main への push を抑止します。
+#
+# 有効化:
+#   git config core.hooksPath scripts/hooks
+
+set -u
+
+status=0
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    # ブランチ削除の場合も remote_ref は refs/heads/main になる。
+    if [ "$remote_ref" = "refs/heads/main" ]; then
+        cat >&2 <<'EOF'
+エラー: main へ直接 push することはできません。
+
+作業ブランチを push し、GitHub で PR を作成してください。
+main への merge はユーザーが GitHub 上で merge commit により行います。
+
+このフックは git push --no-verify で回避できますが、使用しないでください。
+EOF
+        status=1
+    fi
+done
+
+exit "$status"
