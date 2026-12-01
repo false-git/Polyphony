@@ -21,6 +21,20 @@ Muse（muse.ai）の複数アカウントを、1 つの macOS アプリ内で分
 
 ブラウザタブのページ状態が固まった場合は、タブを右クリックして「タブを再読み込み（WebView 再生成）」を選ぶか、アプリを再起動してください。Telegram Web の QR が表示されない場合も、この操作で復旧することがあります。外部ブラウザへは自動で飛ばしません。
 
+## iOS 版
+
+同じリポジトリに iPhone / iPad 用の `PolyphonyIOS` ターゲットがあります。macOS 版のアカウント分離・ブラウザタブ・URL ポリシーを共通ロジックとして使います。
+
+```sh
+xcodebuild -project Polyphony.xcodeproj \
+  -scheme PolyphonyIOS \
+  -destination 'generic/platform=iOS' \
+  -derivedDataPath .build/ios \
+  CODE_SIGNING_ALLOWED=NO build
+```
+
+実機へのインストール手順は [`docs/INSTALL-IOS.md`](docs/INSTALL-IOS.md)、設計は [`docs/PLAN-IOS.md`](docs/PLAN-IOS.md) を参照してください。iOS では Muse のエージェント動画を全画面にせず、インラインで再生する設定にしています。狭い画面では「Enterで改行」の文字を隠し、スイッチだけを表示します。
+
 ## ビルドとテスト
 
 ```sh

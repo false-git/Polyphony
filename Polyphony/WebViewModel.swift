@@ -84,9 +84,19 @@ final class WebViewModel: NSObject, ObservableObject {
         configuration.preferences.isElementFullscreenEnabled = true
         configuration.userContentController = controller
 
+        // Muse のエージェント表示対策。iOS ではエージェントの動画が全画面
+        // プレイヤーに切り替わらないよう、インライン再生を許可する。
+        // macOS の設定は変更しない。
+        #if os(iOS)
+        configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+        #endif
+
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
+        #if os(macOS)
         webView.allowsMagnification = true
+        #endif
 
         self.webView = webView
         super.init()

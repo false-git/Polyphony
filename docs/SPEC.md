@@ -1,8 +1,8 @@
 # Polyphony 仕様書（SPEC）
 
 - 作成日：2026-11-30
-- 更新：2026-12-01 v0.20（ブラウザタブの最低1枚保証）
-- 状態：**M4-5 実装完了**（ブラウザタブの最低1枚保証。GUI の実操作はユーザー確認待ち）
+- 更新：2026-12-01 v0.24（起動時の SwiftUI Publishing 警告を解消）
+- 状態：**M4-5 / iOS 版 実装完了**（iOS/macOS の起動時警告を解消。実機の Muse 動画確認はユーザー確認待ち）
 - 概要：Muse（muse.ai）の複数アカウントを、1つの macOS アプリ内で**分離して**使い分ける。同じウィンドウに通常のブラウザタブも置ける。複数ブラウザのプロファイル切替の代替。
 
 ---
@@ -473,6 +473,14 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
 26. **AC-26** ブラウザタブの右クリックから WebView を再生成して再読み込みでき、URL が維持される。Telegram の QR が表示されない状態は、アプリ再起動またはこの再生成で復旧できる。外部ブラウザへは飛ばさない。
 27. **AC-27** ブラウザタブの表示名が Web ページの title になり、title の変更に追随する。title が空なら「ブラウザ N」、長い場合はタブ内で末尾が省略表示される。
 28. **AC-28** ブラウザタブの `contenteditable`（`role=textbox` 相当）で Enter は改行、Ctrl+Enter は送信になる。トグル OFF では Web 既定の動作になる。ログイン・認証系の入力欄とロケーションバーは対象外。既存の `textarea` の挙動は変わらない。
+29. **AC-29** iOS ターゲット `PolyphonyIOS` が `xcodebuild -scheme PolyphonyIOS -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO build` でビルドできる。
+30. **AC-30** iOS 版もアカウント分離、ブラウザタブの default ストア共有、5 アカウント上限、外部リンクの新規ブラウザタブ、blob ポリシーを macOS と共有する。
+31. **AC-31** iOS 版に横スクロールのタブバー、Muse アカウント追加 +、ブラウザタブ追加 +、× 閉じる、ページ title 表示、最低 1 枚のブラウザタブ、ロケーションバー、Enterで改行トグルがある。
+32. **AC-32** iPad でも同じ画面が広がって使え、iOS 用 AppIcon（1024 marketing を含む）が Asset Catalog に含まれる。
+33. **AC-33** iOS ターゲット追加後も macOS の全テストが成功する。
+34. **AC-34** iOS の WKWebView がインライン動画再生を許可し、Muse のエージェント動画が全画面プレイヤーに切り替わらない設定になっている。macOS の設定は変わらない。
+35. **AC-35** iOS のタブバー幅が 560pt 未満では「Enterで改行」の文字を隠してスイッチだけを表示し、560pt 以上ではラベルを表示する。accessibilityLabel は常に「Enterで改行」。
+36. **AC-36** iOS/macOS の起動時、タブ切替時、ブラウザタブ追加時に SwiftUI の `Publishing changes from within view updates` 警告が出ない。
 
 ## 11. 決定事項と未決事項
 
@@ -535,7 +543,40 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
 - セッションの保持方式と必要な認証ドメインは M1-3 で実測した。WebKit のプロセス共有と、Muse 側の将来の認証変更は引き続き未確定として扱う。
 - 通信観測は M3-3 でプロセス別に実施した。ドメイン名は nettop の逆引きであり、TLS の SNI ではない。SNI の取得には特権が必要なため、sudo なしの観測では IP/ポートとサンプル数までを記録する。
 
-## 12. 変更履歴
+## 12. iOS 版（M5）
+
+- 同一リポジトリに iOS アプリターゲット `PolyphonyIOS` を追加する。macOS ターゲット `Polyphony` のソース・設定・挙動は変更しない。
+- ターゲット設定:
+  - platform: iOS
+  - deployment target: iOS 27.0
+  - Bundle ID: `net.wizard-limit.polyphony.ios`
+  - `TARGETED_DEVICE_FAMILY`: `1,2`（iPhone / iPad Universal）
+  - `CODE_SIGN_STYLE`: Automatic
+  - `DEVELOPMENT_TEAM`: 空（Xcode で Team を選ぶ）
+  - Product Name: `Polyphony`
+- 共通ロジック:
+  - アカウント管理、ブラウザタブ、URL ポリシー、最終 URL 保存、WebView のモデル、入力スクリプト、blob ポリシーは iOS ターゲットにも含める。
+  - AppKit を使う `WindowFrameAccessor` / `WindowFrameClamping` は iOS から除外する。
+  - macOS 専用の `ContentView` / `AccountTabBar` / `AccountCommands` / `AccountWebView` / `BrowserLocationBar` / `BrowserWebView` / `WebControlBar` / `PolyphonyApp` / `WebView` は iOS から除外し、iOS 用 UI を新規作成する。
+- iOS UI:
+  - 横スクロールのタブバーに Muse アカウントとブラウザタブを並べる。
+  - タブバー右端の + は Muse アカウント追加（5 件時は無効）。ブラウザタブ追加はロケーションバー右端の +。
+  - ブラウザタブに ×、ページ title 表示（空は「ブラウザ N」、末尾省略）、最低 1 枚保証。
+  - ロケーションバーは戻る・進む・再読み込み・URL 入力。URL のスキーム補完とエラー表示は macOS と同じ。
+  - 「Enterで改行」トグルを表示する。送信はサイトの送信ボタンでよく、Ctrl+Enter は必須としない。ログイン・認証系の入力欄とロケーションバーは対象外。
+  - アカウント追加・名前変更はシートで行う。削除 UI は iOS の最小構成では提供しない。
+  - iPad は同じ画面を広げて使う。Split View 等の専用 UI は作らない。
+  - iOS のみ `allowsInlineMediaPlayback = true`、`mediaTypesRequiringUserActionForPlayback = []` を設定する。Muse のエージェント動画を全画面プレイヤーにせず、インラインで再生するため。macOS の設定は変更しない。
+  - タブバー幅が 560pt 未満では「Enterで改行」の文字を隠してスイッチだけを表示し、560pt 以上ではラベルを表示する。accessibilityLabel は常に「Enterで改行」。判定は共有の純粋関数 `EnterNewlineLabelPolicy.shouldShowEnterNewlineLabel(width:)` を使う。
+  - 起動時・タブ切替時・ブラウザタブ追加時に SwiftUI の `Publishing changes from within view updates` 警告を出さない。初期設定と初期ページ読み込みは次の main actor ターンへ遅延する。macOS も同様。
+  - `isElementFullscreenEnabled` は今回は iOS でも true のまま。インライン再生で不十分な場合の次の候補として、iOS のみ false にする案を残す。
+- アイコン: 既存の AppIcon を元に iOS 用 AppIcon セットを生成し、1024 marketing アイコンを含める。
+- ビルド確認:
+  - macOS: `xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -destination 'platform=macOS' -derivedDataPath .build test`
+  - iOS: `xcodebuild -project Polyphony.xcodeproj -scheme PolyphonyIOS -destination 'generic/platform=iOS' -derivedDataPath .build/ios CODE_SIGNING_ALLOWED=NO build`
+- 実機インストール手順は `docs/INSTALL-IOS.md` に記載する。
+
+## 13. 変更履歴
 
 | 日付 | 版 | 変更 | 理由 |
 | --- | --- | --- | --- |
@@ -561,3 +602,7 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
 | 2026-12-01 | v0.18 | タブバー右端の + を Muse アカウント追加に変更。ブラウザタブの Enter 改行、Web ページ title の表示・保存・追随、AC-27 を追加 | M4-3 追加修正（2026-12-01） |
 | 2026-12-01 | v0.19 | contenteditable の Enter 改行・Ctrl+Enter 送信、AC-28 を追加。タイトル監視テストのタイミング依存を解消 | M4-4 レビュー修正（2026-12-01） |
 | 2026-12-01 | v0.20 | ブラウザタブの最低 1 枚保証。最後の 1 枚を閉じたら空タブを作成して選択。AC-24 を更新 | M4-5 追加要件（2026-12-01） |
+| 2026-12-01 | v0.21 | iOS ターゲット `PolyphonyIOS`、共通ロジックの再利用、iOS UI、iOS AppIcon、AC-29〜AC-33 を追加 | iOS 版の追加要件（2026-12-01） |
+| 2026-12-01 | v0.22 | iOS の WKWebView で `allowsInlineMediaPlayback = true`、`mediaTypesRequiringUserActionForPlayback = []` を設定。Muse のエージェント動画の全画面表示対策。AC-34 を追加 | iOS 実機報告（2026-12-01） |
+| 2026-12-01 | v0.23 | iOS タブバー幅が 560pt 未満のとき「Enterで改行」の文字を隠し、スイッチのみ表示。純粋関数と macOS テストを追加。AC-35 を追加 | iOS レイアウト改善（2026-12-01） |
+| 2026-12-01 | v0.24 | 起動・タブ切替・ブラウザタブ追加時の `Publishing changes` 警告を解消。iOS/macOS の初期設定と初期ページ読み込みを次の main actor ターンへ遅延。AC-36 を追加 | SwiftUI 実行時警告の修正（2026-12-01） |
