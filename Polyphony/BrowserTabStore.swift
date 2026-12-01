@@ -43,6 +43,18 @@ final class BrowserTabStore: ObservableObject {
         return tab
     }
 
+    /// 起動時に保存済みタブが無い場合だけ、空のブラウザタブを 1 枚作る。
+    @discardableResult
+    func ensureAtLeastOneTab() -> BrowserTab? {
+        guard tabs.isEmpty else { return nil }
+
+        let tab = BrowserTab(id: UUID(), createdAt: Date())
+        tabs = [tab]
+        selectedTabID = tab.id
+        persist()
+        return tab
+    }
+
     func select(id: UUID) {
         guard tabs.contains(where: { $0.id == id }) else { return }
         guard selectedTabID != id else { return }

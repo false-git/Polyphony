@@ -71,6 +71,25 @@ final class URLPolicyTests: XCTestCase {
         )
     }
 
+    func testBlobSubframeFromAllowedOriginIsAllowed() {
+        let url = URL(string: "blob:https://muse.ai/eb86ae90-fc55-4900-a4d5-9e942bf53746")!
+        XCTAssertEqual(URLPolicy.accountIntent(for: url, isMainFrame: false), .allow)
+    }
+
+    func testBlobMainFrameIsBlocked() {
+        let url = URL(string: "blob:https://muse.ai/eb86ae90-fc55-4900-a4d5-9e942bf53746")!
+        XCTAssertEqual(URLPolicy.accountIntent(for: url, isMainFrame: true), .block)
+    }
+
+    func testBlobSubframeFromExternalOriginIsBlocked() {
+        let url = URL(string: "blob:https://example.com/abc")!
+        XCTAssertEqual(URLPolicy.accountIntent(for: url, isMainFrame: false), .block)
+        XCTAssertEqual(
+            URLPolicy.accountIntent(for: URL(string: "blob:null/abc")!, isMainFrame: false),
+            .block
+        )
+    }
+
     func testUnsafeSchemesAreBlockedInAnyFrame() {
         let blocked = [
             "javascript:alert(1)",

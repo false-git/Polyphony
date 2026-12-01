@@ -29,6 +29,7 @@ struct ContentView: View {
                 onSelectBrowserTab: selectBrowserTab,
                 onRename: presentEdit,
                 onDelete: requestDelete,
+                onReloadBrowserTab: reloadBrowserTab,
                 onCloseBrowserTab: closeBrowserTab
             )
             .disabled(deletingAccountID != nil)
@@ -136,8 +137,8 @@ struct ContentView: View {
             case .browser(let id):
                 if browserTabs.tabs.contains(where: { $0.id == id }) {
                     let session = browserSessionStore.session(for: id)
-                    BrowserWebView(model: session.model)
-                        .id(session.id)
+                    BrowserWebView(model: session.model, onAddTab: addBrowserTab)
+                        .id(ObjectIdentifier(session.model))
                 } else {
                     EmptyTabsView(
                         onAddAccount: presentAddAccount,
@@ -180,6 +181,11 @@ struct ContentView: View {
     private func requestDelete(_ account: Account) {
         guard deletingAccountID == nil else { return }
         ui.beginDelete(account)
+    }
+
+    private func reloadBrowserTab(_ tab: BrowserTab) {
+        let url = browserSessionStore.currentURL(for: tab.id)
+        _ = browserSessionStore.recreateSession(for: tab.id, url: url)
     }
 
     private func closeBrowserTab(_ tab: BrowserTab) {
@@ -233,6 +239,7 @@ struct ContentView: View {
     private func restoreTabSelectionIfNeeded() {
         guard !didRestoreTabSelection else { return }
         didRestoreTabSelection = true
+        browserTabs.ensureAtLeastOneTab()
         reconcileTabSelection()
     }
 

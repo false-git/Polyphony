@@ -2,39 +2,16 @@ import SwiftUI
 
 struct BrowserLocationBar: View {
     @ObservedObject var model: WebViewModel
+    let onAddTab: () -> Void
 
     @State private var text = ""
     @State private var inputError: String?
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                Button {
-                    model.goBack()
-                } label: {
-                    Image(systemName: "chevron.backward")
-                }
-                .disabled(!model.canGoBack)
-                .help("戻る")
-                .accessibilityLabel("戻る")
-
-                Button {
-                    model.goForward()
-                } label: {
-                    Image(systemName: "chevron.forward")
-                }
-                .disabled(!model.canGoForward)
-                .help("進む")
-                .accessibilityLabel("進む")
-
-                Button {
-                    model.reload()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .help("再読み込み")
-                .accessibilityLabel("再読み込み")
+                WebNavigationButtons(model: model, showsHome: false)
 
                 TextField("URL を入力", text: $text)
                     .textFieldStyle(.roundedBorder)
@@ -50,17 +27,25 @@ struct BrowserLocationBar: View {
                         .controlSize(.small)
                         .accessibilityLabel("読み込み中")
                 }
+
+                Button(action: onAddTab) {
+                    Image(systemName: "plus")
+                }
+                .help("新しいブラウザタブ")
+                .accessibilityLabel("新しいブラウザタブ")
+                .accessibilityIdentifier("browserLocationAddTab")
             }
+            .padding(.horizontal, 10)
+            .frame(height: WebControlBarMetrics.height)
 
             if let inputError {
                 Text(inputError)
                     .font(.caption)
                     .foregroundStyle(.red)
-                    .padding(.leading, 84)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 6)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
         .background(.bar)
         .onAppear {
             syncFromModel()

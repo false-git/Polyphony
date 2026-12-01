@@ -46,6 +46,12 @@ enum URLPolicy {
             return .allow
         }
 
+        if scheme == "blob" {
+            // Muse のスペースは、許可ドメインが生成した blob: をサブフレームで使う。
+            // メインフレームの blob: は開かない。
+            return !isMainFrame && isAllowedBlob(url) ? .allow : .block
+        }
+
         guard scheme == "http" || scheme == "https" else {
             return .block
         }
@@ -55,6 +61,15 @@ enum URLPolicy {
         }
 
         return isMainFrame ? .openInBrowserTab(url) : .allow
+    }
+
+    /// `blob:https://muse.ai/...` の元 URL が許可ドメインかどうか。
+    private static func isAllowedBlob(_ url: URL) -> Bool {
+        let raw = url.absoluteString
+        guard raw.hasPrefix("blob:") else { return false }
+        let inner = String(raw.dropFirst("blob:".count))
+        guard let innerURL = URL(string: inner) else { return false }
+        return isAllowed(innerURL)
     }
 
     private static func isWebURL(_ url: URL) -> Bool {

@@ -37,6 +37,12 @@ final class BrowserSession {
         lastURLStore.removeLastURL(for: id)
     }
 
+    func cancelPendingSave() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        pendingURL = nil
+    }
+
     private func scheduleSave(_ url: URL?) {
         guard let url, BrowserURLRestorePolicy.isRestorable(url) else { return }
 
@@ -76,6 +82,28 @@ final class BrowserSessionStore {
     /// ブラウザタブを作成した直後に、最初に開く URL を保存する。
     func setInitialURL(_ url: URL, for id: UUID) {
         lastURLStore.setLastURL(url, for: id)
+    }
+
+    func currentURL(for id: UUID) -> URL? {
+        sessions[id]?.model.currentURL
+    }
+
+    /// タブは残したまま WKWebView を作り直す。WebKit のページ状態が
+    /// 固まった場合のアプリ内リカバリに使う。
+    @discardableResult
+    func recreateSession(for id: UUID, url: URL?) -> BrowserSession {
+        if let old = sessions.removeValue(forKey: id) {
+            old.model.webView.stopLoading()
+            old.cancelPendingSave()
+        }
+
+        if let url, BrowserURLRestorePolicy.isRestorable(url) {
+            lastURLStore.setLastURL(url, for: id)
+        }
+
+        let session = BrowserSession(id: id, lastURLStore: lastURLStore)
+        sessions[id] = session
+        return session
     }
 
     @discardableResult

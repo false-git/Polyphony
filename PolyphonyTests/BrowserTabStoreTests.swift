@@ -43,6 +43,23 @@ final class BrowserTabStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.selectedTabID, second.id)
     }
 
+    func testEnsureAtLeastOneTabCreatesOnlyWhenEmpty() {
+        let store = BrowserTabStore(defaults: defaults)
+        XCTAssertNotNil(store.ensureAtLeastOneTab())
+        XCTAssertEqual(store.tabs.count, 1)
+        XCTAssertEqual(store.selectedTabID, store.tabs.first?.id)
+
+        XCTAssertNil(store.ensureAtLeastOneTab())
+        XCTAssertEqual(store.tabs.count, 1)
+
+        let existing = store.tabs[0]
+        XCTAssertNil(store.ensureAtLeastOneTab())
+        XCTAssertEqual(store.tabs.map(\.id), [existing.id])
+
+        let reloaded = BrowserTabStore(defaults: defaults)
+        XCTAssertEqual(reloaded.tabs.map(\.id), [existing.id])
+    }
+
     func testSelectPersistsAndIgnoresUnknownIdentifier() {
         let store = BrowserTabStore(defaults: defaults)
         let first = store.add()

@@ -2,10 +2,11 @@ import SwiftUI
 
 struct BrowserWebView: View {
     @ObservedObject var model: WebViewModel
+    let onAddTab: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            BrowserLocationBar(model: model)
+            BrowserLocationBar(model: model, onAddTab: onAddTab)
 
             Divider()
 

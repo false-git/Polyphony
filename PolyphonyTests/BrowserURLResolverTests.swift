@@ -61,6 +61,10 @@ final class BrowserURLResolverTests: XCTestCase {
         XCTAssertFalse(BrowserNavigationPolicy.isAllowed(URL(string: "file:///tmp/example.html")!))
         XCTAssertFalse(BrowserNavigationPolicy.isAllowed(URL(string: "javascript:alert(1)")!))
         XCTAssertFalse(BrowserNavigationPolicy.isAllowed(URL(string: "ftp://example.com/")!))
+        XCTAssertTrue(BrowserNavigationPolicy.isAllowed(URL(string: "blob:https://example.com/abc")!))
+        XCTAssertTrue(BrowserNavigationPolicy.isAllowed(URL(string: "blob:http://example.com/abc")!))
+        XCTAssertFalse(BrowserNavigationPolicy.isAllowed(URL(string: "blob:null/abc")!))
+        XCTAssertFalse(BrowserNavigationPolicy.isAllowed(URL(string: "blob:file:///tmp/abc")!))
     }
 
     private func resolve(_ input: String) -> String? {

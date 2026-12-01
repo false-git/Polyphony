@@ -23,6 +23,17 @@ enum BrowserNavigationPolicy {
         if scheme == "about" {
             return url.absoluteString == "about:blank"
         }
+        if scheme == "blob" {
+            // blob: の元 URL が http/https なら、通常のブラウザと同じく許可する。
+            let raw = url.absoluteString
+            guard raw.hasPrefix("blob:") else { return false }
+            let inner = String(raw.dropFirst("blob:".count))
+            guard let innerURL = URL(string: inner),
+                  let innerScheme = innerURL.scheme?.lowercased() else {
+                return false
+            }
+            return innerScheme == "http" || innerScheme == "https"
+        }
         return scheme == "http" || scheme == "https"
     }
 }

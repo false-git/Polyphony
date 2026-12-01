@@ -35,6 +35,23 @@ final class BrowserSessionStoreTests: XCTestCase {
         XCTAssertEqual(museModel.webView.configuration.userContentController.userScripts.count, 1)
     }
 
+    func testRecreateSessionKeepsURLAndCreatesNewModel() {
+        withDefaults { defaults in
+            let lastURLStore = BrowserLastURLStore(defaults: defaults)
+            let store = BrowserSessionStore(lastURLStore: lastURLStore)
+            let id = UUID()
+            let url = URL(string: "https://example.com/start")!
+
+            lastURLStore.setLastURL(url, for: id)
+            let old = store.session(for: id)
+            let recreated = store.recreateSession(for: id, url: url)
+
+            XCTAssertFalse(old.model === recreated.model)
+            XCTAssertEqual(store.retainedSessionCount, 1)
+            XCTAssertEqual(lastURLStore.lastURL(for: id), url)
+        }
+    }
+
     func testRemoveSessionClearsLastURL() {
         withDefaults { defaults in
             let lastURLStore = BrowserLastURLStore(defaults: defaults)

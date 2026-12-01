@@ -13,6 +13,7 @@ struct AccountTabBar: View {
     let onSelectBrowserTab: (BrowserTab) -> Void
     let onRename: (Account) -> Void
     let onDelete: (Account) -> Void
+    let onReloadBrowserTab: (BrowserTab) -> Void
     let onCloseBrowserTab: (BrowserTab) -> Void
 
     @State private var dragState = AccountDragState()
@@ -68,6 +69,7 @@ struct AccountTabBar: View {
                             title: browserTitle(for: tab),
                             isSelected: activeTab == .browser(tab.id),
                             action: { onSelectBrowserTab(tab) },
+                            onReload: { onReloadBrowserTab(tab) },
                             onClose: { onCloseBrowserTab(tab) }
                         )
                     }
@@ -215,44 +217,61 @@ private struct BrowserTabButton: View {
     let title: String
     let isSelected: Bool
     let action: () -> Void
+    let onReload: () -> Void
     let onClose: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: "globe")
-                    .font(.system(size: 11))
+        HStack(spacing: 2) {
+            Button(action: action) {
+                HStack(spacing: 4) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 11))
 
-                Text(title)
-                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-                    .lineLimit(1)
+                    Text(title)
+                        .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .frame(minWidth: 64, maxWidth: 180, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(isSelected ? Color.accentColor.opacity(0.16) : Color.clear)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7)
-                    .stroke(
-                        isSelected ? Color.accentColor.opacity(0.55) : Color.clear,
-                        lineWidth: 1
-                    )
-            )
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .help(title)
+            .accessibilityRepresentation {
+                Button(title, action: action)
+                    .accessibilityValue(isSelected ? "選択中" : "未選択")
+                    .accessibilityHint("クリックでこのブラウザタブに切り替えます")
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .accessibilityIdentifier("browserTab.\(tab.id.uuidString)")
+            }
+
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("タブを閉じる")
+            .accessibilityLabel("\(title)を閉じる")
+            .accessibilityIdentifier("browserTabClose.\(tab.id.uuidString)")
         }
-        .buttonStyle(.plain)
-        .help(title)
-        .accessibilityRepresentation {
-            Button(title, action: action)
-                .accessibilityValue(isSelected ? "選択中" : "未選択")
-                .accessibilityHint("クリックでこのブラウザタブに切り替えます")
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-                .accessibilityIdentifier("browserTab.\(tab.id.uuidString)")
-        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(minWidth: 64, maxWidth: 180, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 7)
+                .fill(isSelected ? Color.accentColor.opacity(0.16) : Color.clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7)
+                .stroke(
+                    isSelected ? Color.accentColor.opacity(0.55) : Color.clear,
+                    lineWidth: 1
+                )
+        )
         .contextMenu {
+            Button("タブを再読み込み（WebView 再生成）", action: onReload)
+            Divider()
             Button("タブを閉じる", role: .destructive, action: onClose)
         }
     }
