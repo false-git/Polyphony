@@ -1,9 +1,9 @@
 # iOS 実装プラン：PolyphonyIOS（M5）
 
-- 対象 SPEC：`docs/SPEC.md` v0.21（§12 iOS 版、§10 AC-29〜AC-33）
+- 対象 SPEC：`docs/SPEC.md` v0.22（§12 iOS 版、§10 AC-29〜AC-34）
 - 前提：macOS 版 M4-5 完了。Xcode 27、iOS 27 SDK、Swift 6 言語モード、XcodeGen
 - 作成日：2026-12-01
-- 状態：**実装完了**（iOS ビルド確認済み。実機・シミュレータの画面確認はユーザー確認待ち）
+- 状態：**M5.1 実装完了**（iOS シミュレータで起動・画面確認済み。実機の Muse 動画確認はユーザー確認待ち）
 - 作業ブランチ：`ios`（`main` から作成。push・main マージは指示があるまで行わない）
 - 参考：なし。外部実装は参照しない
 
@@ -19,6 +19,7 @@ macOS 版のアカウント分離・ブラウザタブ・URL ポリシー・保�
 - iOS 用 UI（横スクロールタブバー、ロケーションバー、WebView 表示、アカウント追加シート）
 - 共通ロジックの iOS ターゲットへの再利用
 - iOS 用 AppIcon（既存画像から生成、1024 marketing を含む）
+- iOS のインライン動画再生ポリシー（Muse のエージェント表示対策）
 - macOS テストの維持と iOS ビルド確認
 - `docs/SPEC.md` / `docs/PLAN-IOS.md` / `docs/INSTALL-IOS.md` の整備
 
@@ -104,7 +105,17 @@ iOS から除外するもの:
 - タブバーは横スクロール、WebView とロケーションバーは利用可能な幅に追従
 - Split View 等の専用 UI は作らない
 
-### 3.6 アイコン
+### 3.6 メディア再生（M5.1）
+
+- iOS の `WKWebViewConfiguration` で、iOS のときだけ次を設定する。
+  - `allowsInlineMediaPlayback = true`
+  - `mediaTypesRequiringUserActionForPlayback = []`
+- 目的は、Muse のエージェント動画が送信後に全画面プレイヤーへ切り替わり、スワイプで閉じる挙動を防ぐこと。
+- macOS の `WKWebViewConfiguration` は変更しない。
+- `isElementFullscreenEnabled` は今回は iOS でも true のままにする。インライン再生で直らない場合の次の候補として、iOS のみ false にする案を残す（今回は適用しない）。
+- 検証は iOS シミュレータで起動・スクリーンショットまで行う。実 Muse ログイン後のエージェント動画はユーザー確認待ち。
+
+### 3.7 アイコン
 
 - 既存の 1024×1024 AppIcon から iOS 用の 20 / 29 / 40 / 60 / 76 / 83.5 / 1024 px を生成
 - `PolyphonyIOS/Assets.xcassets/AppIcon.appiconset` に iPhone / iPad / ios-marketing を設定
@@ -118,18 +129,20 @@ iOS から除外するもの:
   - `xcodebuild ... test` が全件成功
 - iOS:
   - `xcodebuild -project Polyphony.xcodeproj -scheme PolyphonyIOS -destination "generic/platform=iOS" -derivedDataPath .build/ios CODE_SIGNING_ALLOWED=NO build`
-  - 実機・シミュレータの画面確認は、環境のシミュレータランタイムが利用可能な場合のみ行う
+  - iOS Simulator（iPhone 18 Pro、UDID `C3D4E3C1-8BC8-4247-A43E-32BD9EBB32F0`）向けにビルド
+  - `simctl install` / `launch` / `screenshot` で起動と主要画面を確認
 - iOS 用 UI テストターゲットは作らず、共通ロジックは macOS の単体テストで担保する
 
 ## 5. 受け入れ条件
 
-SPEC §10 の AC-29〜AC-33 に対応する。
+SPEC §10 の AC-29〜AC-34 に対応する。
 
 - **AC-29** `PolyphonyIOS` が generic/platform=iOS でビルドできる
 - **AC-30** アカウント分離、default ストア共有、5 件上限、外部リンク、blob ポリシーが macOS と共通
 - **AC-31** iOS UI にタブバー、アカウント追加 +、ブラウザタブ追加 +、×、title、最低 1 枚、ロケーションバー、Enterで改行トグルがある
 - **AC-32** iPad で同じ画面を広げて使え、1024 marketing を含む iOS AppIcon がある
 - **AC-33** iOS ターゲット追加後も macOS の全テストが成功する
+- **AC-34** iOS の WKWebView がインライン動画再生を許可し、Muse のエージェント動画が全画面プレイヤーに切り替わらない設定になっている。macOS の設定は変わらない
 
 ## 6. リスクと未確認
 
@@ -140,6 +153,8 @@ SPEC §10 の AC-29〜AC-33 に対応する。
 | 無料 Apple ID の 7 日制限 | `docs/INSTALL-IOS.md` に再インストール手順を記載 |
 | iPad の画面崩れ | 固定幅を避け、横スクロールと可変幅で構成。実機確認待ち |
 | iOS の WebKit 挙動差 | 共通の WebViewModel / URLPolicy を使い、macOS テストでロジックを担保。実機確認待ち |
+| インライン再生で Muse の全画面表示が直らない | 次の候補として iOS のみ `isElementFullscreenEnabled = false` を検討。今回は適用しない |
+| iOS の自動再生を許可する影響 | Muse のエージェント表示対策として iOS のみ設定。macOS は変更しない |
 
 ## 7. 報告時に確認する項目
 

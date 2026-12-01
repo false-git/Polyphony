@@ -1,8 +1,8 @@
 # Polyphony 仕様書（SPEC）
 
 - 作成日：2026-11-30
-- 更新：2026-12-01 v0.21（iOS 版 PolyphonyIOS を追加）
-- 状態：**M4-5 / iOS 版 実装完了**（macOS の M4 と iOS ターゲットを追加。iOS の実機・シミュレータ確認はユーザー確認待ち）
+- 更新：2026-12-01 v0.22（iOS のインライン動画再生を有効化）
+- 状態：**M4-5 / iOS 版 実装完了**（iOS シミュレータで起動確認済み。実機の Muse 動画確認はユーザー確認待ち）
 - 概要：Muse（muse.ai）の複数アカウントを、1つの macOS アプリ内で**分離して**使い分ける。同じウィンドウに通常のブラウザタブも置ける。複数ブラウザのプロファイル切替の代替。
 
 ---
@@ -478,6 +478,7 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
 31. **AC-31** iOS 版に横スクロールのタブバー、Muse アカウント追加 +、ブラウザタブ追加 +、× 閉じる、ページ title 表示、最低 1 枚のブラウザタブ、ロケーションバー、Enterで改行トグルがある。
 32. **AC-32** iPad でも同じ画面が広がって使え、iOS 用 AppIcon（1024 marketing を含む）が Asset Catalog に含まれる。
 33. **AC-33** iOS ターゲット追加後も macOS の全テストが成功する。
+34. **AC-34** iOS の WKWebView がインライン動画再生を許可し、Muse のエージェント動画が全画面プレイヤーに切り替わらない設定になっている。macOS の設定は変わらない。
 
 ## 11. 決定事項と未決事項
 
@@ -563,6 +564,8 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
   - 「Enterで改行」トグルを表示する。送信はサイトの送信ボタンでよく、Ctrl+Enter は必須としない。ログイン・認証系の入力欄とロケーションバーは対象外。
   - アカウント追加・名前変更はシートで行う。削除 UI は iOS の最小構成では提供しない。
   - iPad は同じ画面を広げて使う。Split View 等の専用 UI は作らない。
+  - iOS のみ `allowsInlineMediaPlayback = true`、`mediaTypesRequiringUserActionForPlayback = []` を設定する。Muse のエージェント動画を全画面プレイヤーにせず、インラインで再生するため。macOS の設定は変更しない。
+  - `isElementFullscreenEnabled` は今回は iOS でも true のまま。インライン再生で不十分な場合の次の候補として、iOS のみ false にする案を残す。
 - アイコン: 既存の AppIcon を元に iOS 用 AppIcon セットを生成し、1024 marketing アイコンを含める。
 - ビルド確認:
   - macOS: `xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -destination 'platform=macOS' -derivedDataPath .build test`
@@ -596,3 +599,4 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
 | 2026-12-01 | v0.19 | contenteditable の Enter 改行・Ctrl+Enter 送信、AC-28 を追加。タイトル監視テストのタイミング依存を解消 | M4-4 レビュー修正（2026-12-01） |
 | 2026-12-01 | v0.20 | ブラウザタブの最低 1 枚保証。最後の 1 枚を閉じたら空タブを作成して選択。AC-24 を更新 | M4-5 追加要件（2026-12-01） |
 | 2026-12-01 | v0.21 | iOS ターゲット `PolyphonyIOS`、共通ロジックの再利用、iOS UI、iOS AppIcon、AC-29〜AC-33 を追加 | iOS 版の追加要件（2026-12-01） |
+| 2026-12-01 | v0.22 | iOS の WKWebView で `allowsInlineMediaPlayback = true`、`mediaTypesRequiringUserActionForPlayback = []` を設定。Muse のエージェント動画の全画面表示対策。AC-34 を追加 | iOS 実機報告（2026-12-01） |
