@@ -1,0 +1,45 @@
+# macOS
+.DS_Store
+.build/
+Polyphony.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+*.xcuserstate
+._*
+.Spotlight-V100
+.Trashes
+
+# ビルド生成物
+build/
+dist/
+out/
+target/
+DerivedData/
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.exe
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+
+# ログ・一時ファイル
+*.log
+*.tmp
+*.swp
+
+# エディタ・IDE
+.idea/
+.vscode/
+
+# 秘密情報
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+credentials.json

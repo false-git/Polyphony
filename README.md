@@ -1,0 +1,70 @@
+# Polyphony
+
+Muse（muse.ai）の複数アカウントを、1 つの macOS アプリ内で分離して使い分けるためのローカルアプリです。
+
+- macOS 27 以降
+- Swift 6 / SwiftUI + WKWebView
+- Bundle ID: `net.wizard-limit.polyphony`
+- 配布・署名・公証は行わないローカル利用前提
+- ライセンス: ISC License（`LICENSE` を参照）
+- 旧版とは Bundle ID が異なるため、旧アプリのログイン・設定は引き継がれません
+
+## ビルドとテスト
+
+```sh
+xcodegen generate
+xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -configuration Debug -derivedDataPath .build build
+xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -destination 'platform=macOS' -derivedDataPath .build test
+```
+
+## ローカルリリース
+
+`release.sh` は次の処理を行います。
+
+1. `xcodegen generate`
+2. Release を Universal 2（arm64 + x86_64）でビルド
+3. `AppIcon.icns` の同梱と両アーキテクチャを確認
+4. `INSTALL_DIR`（既定 `/Applications`）へ配置
+5. 既存の `Polyphony.app` がある場合は退避してから置換
+6. 失敗時は新しい配置を削除し、退避したアプリを戻す
+7. `.build/release` を終了時に削除
+
+署名は行いません（Developer ID・公証なし）。ビルドされた実行ファイルにはリンカの adhoc マークが付く場合がありますが、バンドル署名はありません。
+
+```sh
+# 既定の /Applications へ
+./release.sh
+
+# 書き込み可能な別ディレクトリへ
+INSTALL_DIR=/tmp/polyphony-release ./release.sh
+```
+
+- 実行前に Polyphony を終了してください。起動中はスクリプトが停止します。
+- インストール先に書き込めない場合は、`INSTALL_DIR` に書き込み可能なディレクトリを指定してください。
+- 既存のアカウントデータ（UserDefaults / WebKit のデータストア）はアプリバンドル外にあり、リリースの置換では削除されません。
+
+## アイコンが表示されない場合
+
+`.build` 配下はビルド用の隠しディレクトリです。LaunchServices がビルド中のアプリを登録・更新せず、Finder / Dock が汎用アイコンを表示することがあります。実際、`.build` のアプリでは汎用アイコン、通常のディレクトリへコピーしたアプリでは AppIcon が表示されることを確認しています。
+
+アイコン確認は `release.sh` で配置したアプリ、または通常のディレクトリへコピーしたアプリで行ってください。
+
+それでも古いアイコンが残る場合は、次を順に実行します。
+
+```sh
+# アプリを LaunchServices に再登録
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /path/to/Polyphony.app
+
+# Finder / Dock のアイコンキャッシュを更新
+killall Dock
+```
+
+Dock が再起動します。改善しない場合は macOS を再起動してください。`sudo` は不要です。
+
+## データ
+
+アカウント一覧と選択状態は UserDefaults、Cookie・localStorage などはアカウント UUID ごとの WebKit データストアに保存されます。外部同期は行いません。
+
+## ライセンス
+
+ISC License。詳細は `LICENSE` を参照してください。
