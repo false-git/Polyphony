@@ -1,9 +1,9 @@
 # iOS 実装プラン：PolyphonyIOS（M5）
 
-- 対象 SPEC：`docs/SPEC.md` v0.23（§12 iOS 版、§10 AC-29〜AC-35）
+- 対象 SPEC：`docs/SPEC.md` v0.24（§12 iOS 版、§10 AC-29〜AC-36）
 - 前提：macOS 版 M4-5 完了。Xcode 27、iOS 27 SDK、Swift 6 言語モード、XcodeGen
 - 作成日：2026-12-01
-- 状態：**M5.2 実装完了**（iOS シミュレータで iPhone/iPad の画面確認済み。実機の Muse 動画確認はユーザー確認待ち）
+- 状態：**M5.3 実装完了**（iOS/macOS の起動時警告を解消。実機の Muse 動画確認はユーザー確認待ち）
 - 作業ブランチ：`ios`（`main` から作成。push・main マージは指示があるまで行わない）
 - 参考：なし。外部実装は参照しない
 
@@ -21,6 +21,7 @@ macOS 版のアカウント分離・ブラウザタブ・URL ポリシー・保�
 - iOS 用 AppIcon（既存画像から生成、1024 marketing を含む）
 - iOS のインライン動画再生ポリシー（Muse のエージェント表示対策）
 - 狭い画面で「Enterで改行」の文字ラベルを隠し、スイッチだけにするレスポンシブ表示
+- 起動・タブ切替・ブラウザタブ追加時の SwiftUI `Publishing changes` 警告の解消
 - macOS テストの維持と iOS ビルド確認
 - `docs/SPEC.md` / `docs/PLAN-IOS.md` / `docs/INSTALL-IOS.md` の整備
 
@@ -130,6 +131,23 @@ iOS から除外するもの:
 - `PolyphonyIOS/Assets.xcassets/AppIcon.appiconset` に iPhone / iPad / ios-marketing を設定
 - ソース画像は既存の macOS AppIcon を再利用し、新しい画像素材は追加しない
 
+### 3.9 SwiftUI更新警告の解消（M5.3）
+
+- 発生箇所:
+  - `IOSContentView.setup()` が `onAppear` 中に `BrowserTabStore` / `TabSelectionStore` / `AccountStore` を同期更新していた。
+  - `IOSWebView.makeUIView` がビュー更新中に `WebViewModel.loadInitialPageIfNeeded()` を呼び、`@Published` の `currentURL` 等を更新していた。
+  - macOS でも `ContentView` の onAppear と `WebView.makeNSView` に同種の経路があった。
+- 対策:
+  - `Task { @MainActor in await Task.yield(); ... }` で次の main actor ターンへ遅延する。
+  - iOS の `setupState()` と初期ページ読み込みを遅延。
+  - macOS の `scheduleSetup()` と `WebView.makeNSView` の初期読み込みも同様に遅延。
+  - ビューの構造・表示・保存処理は変えない。
+- `session(for:)` の body 内呼び出しは、遅延後は警告源にならなかったため変更しない。
+- 検証:
+  - iOS Simulator で `log stream` を流し、起動時 0 件、タブ切替 0 件、ブラウザタブ追加 0 件を確認。
+  - macOS Debug 起動でも 0 件を確認。
+  - macOS テスト全件、iOS ビルド・シミュレータ起動を確認。
+
 ## 4. 検証
 
 - macOS:
@@ -141,6 +159,7 @@ iOS から除外するもの:
   - iOS Simulator（iPhone 18 Pro、UDID `C3D4E3C1-8BC8-4247-A43E-32BD9EBB32F0`）向けにビルド
   - `simctl install` / `launch` / `screenshot` で起動と主要画面を確認
   - iPhone 18 Pro（縦向き、狭い幅）でスイッチのみ、iPad Pro 13-inch（広い幅）でラベル表示をスクリーンショット確認
+  - `log stream` で起動時・タブ切替時・ブラウザタブ追加時の SwiftUI 警告が 0 件であることを確認
 - iOS 用 UI テストターゲットは作らず、共通ロジックは macOS の単体テストで担保する
 
 ## 5. 受け入れ条件
@@ -154,6 +173,7 @@ SPEC §10 の AC-29〜AC-34 に対応する。
 - **AC-33** iOS ターゲット追加後も macOS の全テストが成功する
 - **AC-34** iOS の WKWebView がインライン動画再生を許可し、Muse のエージェント動画が全画面プレイヤーに切り替わらない設定になっている。macOS の設定は変わらない
 - **AC-35** iOS のタブバー幅が 560pt 未満では「Enterで改行」の文字を隠してスイッチだけを表示し、560pt 以上ではラベルを表示する。accessibilityLabel は常に「Enterで改行」
+- **AC-36** iOS/macOS の起動時、タブ切替時、ブラウザタブ追加時に SwiftUI の `Publishing changes from within view updates` 警告が出ない
 
 ## 6. リスクと未確認
 
@@ -167,6 +187,7 @@ SPEC §10 の AC-29〜AC-34 に対応する。
 | インライン再生で Muse の全画面表示が直らない | 次の候補として iOS のみ `isElementFullscreenEnabled = false` を検討。今回は適用しない |
 | iOS の自動再生を許可する影響 | Muse のエージェント表示対策として iOS のみ設定。macOS は変更しない |
 | 幅の測定による再レイアウト | `.onGeometryChange` で幅の変化が 0.5pt を超えたときだけ `@State` を更新し、しきい値の純粋関数で表示を決める |
+| SwiftUI の更新中 Publishing 警告 | 初期設定と初期ページ読み込みを次の main actor ターンへ遅延。macOS も同じ経路を修正 |
 
 ## 7. 報告時に確認する項目
 

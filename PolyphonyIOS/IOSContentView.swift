@@ -98,6 +98,16 @@ struct IOSContentView: View {
         guard !didSetup else { return }
         didSetup = true
 
+        // onAppear / body 評価中に ObservableObject を更新すると SwiftUI の
+        // "Publishing changes from within view updates" になるため、
+        // 次の main actor ターンへ遅延する。
+        Task { @MainActor in
+            await Task.yield()
+            setupState()
+        }
+    }
+
+    private func setupState() {
         accountSessionStore.setEnterNewlineEnabled(enterNewlineSetting.isEnabled)
         browserSessionStore.setEnterNewlineEnabled(enterNewlineSetting.isEnabled)
         browserSessionStore.setTitleChangeHandler { [browserTabs] id, title in

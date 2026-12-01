@@ -13,7 +13,7 @@ struct ContentView: View {
     @State private var deletingAccountID: UUID?
     @State private var deletionError: String?
     @State private var didRunMaintenance = false
-    @State private var didRestoreTabSelection = false
+    @State private var didScheduleSetup = false
     @State private var keyMonitor: Any?
 
     var body: some View {
@@ -46,19 +46,8 @@ struct ContentView: View {
         .onAppear {
             sessionStore.setEnterNewlineEnabled(enterNewlineSetting.isEnabled)
             browserSessionStore.setEnterNewlineEnabled(enterNewlineSetting.isEnabled)
-            browserSessionStore.setTitleChangeHandler { [browserTabs] id, title in
-                browserTabs.updateTitle(title, for: id)
-            }
-            let opener = BrowserTabOpener(
-                browserTabs: browserTabs,
-                browserSessionStore: browserSessionStore,
-                tabSelection: tabSelection
-            )
-            sessionStore.setOpenInBrowserTabHandler { url in
-                opener.open(url)
-            }
             installDeleteShortcutMonitor()
-            restoreTabSelectionIfNeeded()
+            scheduleSetup()
         }
         .onDisappear {
             if let keyMonitor {
@@ -245,11 +234,31 @@ struct ContentView: View {
         }
     }
 
-    private func restoreTabSelectionIfNeeded() {
-        guard !didRestoreTabSelection else { return }
-        didRestoreTabSelection = true
-        browserTabs.ensureAtLeastOneTab()
-        reconcileTabSelection()
+    private func scheduleSetup() {
+        guard !didScheduleSetup else { return }
+        didScheduleSetup = true
+
+        // onAppear / body 評価中に ObservableObject を更新すると SwiftUI の
+        // "Publishing changes from within view updates" になるため、
+        // 次の main actor ターンへ遅延する。
+        Task { @MainActor in
+            await Task.yield()
+            browserSessionStore.setTitleChangeHandler { [browserTabs] id, title in
+                browserTabs.updateTitle(title, for: id)
+            }
+
+            let opener = BrowserTabOpener(
+                browserTabs: browserTabs,
+                browserSessionStore: browserSessionStore,
+                tabSelection: tabSelection
+            )
+            sessionStore.setOpenInBrowserTabHandler { url in
+                opener.open(url)
+            }
+
+            browserTabs.ensureAtLeastOneTab()
+            reconcileTabSelection()
+        }
     }
 
     private func reconcileTabSelection() {
