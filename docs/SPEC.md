@@ -1,8 +1,8 @@
 # Polyphony 仕様書（SPEC）
 
 - 作成日：2026-11-30
-- 更新：2026-12-01 v0.24（起動時の SwiftUI Publishing 警告を解消）
-- 状態：**M4-5 / iOS 版 実装完了**（iOS/macOS の起動時警告を解消。実機の Muse 動画確認はユーザー確認待ち）
+- 更新：2026-12-03 v0.25（Muse の埋め込み動画の poster を非表示）
+- 状態：**M4-5 / iOS 版 実装完了**（Muse の埋め込み動画 poster を修正。実機の Muse 動画確認はユーザー確認待ち）
 - 概要：Muse（muse.ai）の複数アカウントを、1つの macOS アプリ内で**分離して**使い分ける。同じウィンドウに通常のブラウザタブも置ける。複数ブラウザのプロファイル切替の代替。
 
 ---
@@ -241,6 +241,14 @@ Polyphony は、**アカウントごとに独立した WebKit のデータスト
 - ブラウザタブではホストを問わず `textarea` と `contenteditable` に適用するが、ログイン入力欄と認証パスは除外する。ロケーションバーの Enter には影響しない。
 - `contenteditable` の Enter は `document.execCommand("insertLineBreak")` を使い、変化しない場合は Range で `<br>` を挿入して `input` イベントを発火する。Ctrl+Enter は送信ボタンの click、なければ合成 Enter で送信する。
 - 既存の `textarea` の Enter 改行・Ctrl+Enter 送信の挙動は変更しない。
+
+### 4.10 Muse の埋め込み動画
+
+- Muse のインラインチャット動画は、再生中以外に Muse が黒い poster `<img>` を動画の上に重ねる。
+- この poster を非表示にし、停止時は動画の最終フレームを表示する。
+- 対象は `[data-testid="hatch-chat-attachment-presentation-video"] [data-hatch-video-wrapper="true"] > img[aria-hidden="true"]` に限定する。lightbox や他の画像には適用しない。
+- 初期表示は poster ではなく動画の先頭フレームになる。
+- Muse の DOM 変更でセレクタが合わなくなった場合は、最終フレームを canvas で取得して poster を差し替える案（B）へ切り替える。
 
 ## 5. 画面・操作
 
@@ -481,6 +489,7 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
 34. **AC-34** iOS の WKWebView がインライン動画再生を許可し、Muse のエージェント動画が全画面プレイヤーに切り替わらない設定になっている。macOS の設定は変わらない。
 35. **AC-35** iOS のタブバー幅が 560pt 未満では「Enterで改行」の文字を隠してスイッチだけを表示し、560pt 以上ではラベルを表示する。accessibilityLabel は常に「Enterで改行」。
 36. **AC-36** iOS/macOS の起動時、タブ切替時、ブラウザタブ追加時に SwiftUI の `Publishing changes from within view updates` 警告が出ない。
+37. **AC-37** Muse のインラインチャット動画で、マウスオーバー解除後に黒い poster ではなく動画の最終フレームが表示される。lightbox や他の画像には影響しない。
 
 ## 11. 決定事項と未決事項
 
@@ -606,3 +615,4 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
 | 2026-12-01 | v0.22 | iOS の WKWebView で `allowsInlineMediaPlayback = true`、`mediaTypesRequiringUserActionForPlayback = []` を設定。Muse のエージェント動画の全画面表示対策。AC-34 を追加 | iOS 実機報告（2026-12-01） |
 | 2026-12-01 | v0.23 | iOS タブバー幅が 560pt 未満のとき「Enterで改行」の文字を隠し、スイッチのみ表示。純粋関数と macOS テストを追加。AC-35 を追加 | iOS レイアウト改善（2026-12-01） |
 | 2026-12-01 | v0.24 | 起動・タブ切替・ブラウザタブ追加時の `Publishing changes` 警告を解消。iOS/macOS の初期設定と初期ページ読み込みを次の main actor ターンへ遅延。AC-36 を追加 | SwiftUI 実行時警告の修正（2026-12-01） |
+| 2026-12-03 | v0.25 | Muse のインライン動画に重なる黒い poster `<img>` を非表示にし、停止時に最終フレームを表示。AC-37 を追加 | 実機報告（2026-12-03） |
