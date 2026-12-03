@@ -21,7 +21,7 @@ final class BrowserSessionStoreTests: XCTestCase {
         }
     }
 
-    func testBothModesInjectTextInputAndTitleScripts() {
+    func testModesInjectExpectedScripts() {
         let browserModel = WebViewModel(
             dataStore: WKWebsiteDataStore.default(),
             mode: .browser
@@ -31,8 +31,9 @@ final class BrowserSessionStoreTests: XCTestCase {
             mode: .museAccount
         )
 
+        // 入力スクリプト + タイトル監視。Muse だけ動画 poster 非表示の CSS を追加する。
         XCTAssertEqual(browserModel.webView.configuration.userContentController.userScripts.count, 2)
-        XCTAssertEqual(museModel.webView.configuration.userContentController.userScripts.count, 2)
+        XCTAssertEqual(museModel.webView.configuration.userContentController.userScripts.count, 3)
     }
 
     func testEnterNewlineSettingAppliesToBrowserSessions() {

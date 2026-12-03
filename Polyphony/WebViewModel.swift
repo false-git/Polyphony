@@ -78,6 +78,15 @@ final class WebViewModel: NSObject, ObservableObject {
                 forMainFrameOnly: true
             )
         )
+        if mode == .museAccount {
+            controller.addUserScript(
+                WKUserScript(
+                    source: MuseVideoPosterStyle.source,
+                    injectionTime: .atDocumentEnd,
+                    forMainFrameOnly: true
+                )
+            )
+        }
 
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = dataStore
