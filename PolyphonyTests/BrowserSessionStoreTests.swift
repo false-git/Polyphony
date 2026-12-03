@@ -31,9 +31,10 @@ final class BrowserSessionStoreTests: XCTestCase {
             mode: .museAccount
         )
 
-        // 入力スクリプト + タイトル監視。Muse だけ動画 poster 非表示の CSS を追加する。
+        // 入力スクリプト + タイトル監視。Muse だけ動画 poster 非表示の CSS と
+        // 範囲選択コピーの Markdown 変換を追加する。
         XCTAssertEqual(browserModel.webView.configuration.userContentController.userScripts.count, 2)
-        XCTAssertEqual(museModel.webView.configuration.userContentController.userScripts.count, 3)
+        XCTAssertEqual(museModel.webView.configuration.userContentController.userScripts.count, 4)
     }
 
     func testEnterNewlineSettingAppliesToBrowserSessions() {

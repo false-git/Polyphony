@@ -1,7 +1,7 @@
 # Polyphony 仕様書（SPEC）
 
 - 作成日：2026-11-30
-- 更新：2026-12-03 v0.25（Muse の埋め込み動画の poster を非表示）
+- 更新：2026-12-03 v0.26（Muse のメッセージ本文を範囲選択 + ⌘C で Markdown コピー）
 - 状態：**M4-5 / iOS 版 実装完了**（Muse の埋め込み動画 poster を修正。実機の Muse 動画確認はユーザー確認待ち）
 - 概要：Muse（muse.ai）の複数アカウントを、1つの macOS アプリ内で**分離して**使い分ける。同じウィンドウに通常のブラウザタブも置ける。複数ブラウザのプロファイル切替の代替。
 
@@ -37,6 +37,7 @@ Polyphony は、**アカウントごとに独立した WebKit のデータスト
 - 読み込み失敗時のエラー表示と再試行
 - アカウントタブで許可ドメイン外の http/https メインフレーム遷移を、新しいブラウザタブで開く
 - Muse のテキストエリアで Enter は改行、Ctrl+Enter は送信（M3-5a）
+- Muse アカウントタブで、メッセージ本文の範囲選択 + ⌘C を Markdown の箇条書きとしてコピーする
 - ブラウザタブ（全タブで `WKWebsiteDataStore.default()` を共有し、Muse アカウントとは独立）
 - ブラウザタブの追加・選択・閉じる操作と、ロケーションバー右端の +
 - ブラウザタブのロケーションバー（URL 入力、Enter、戻る、進む、再読み込み）
@@ -119,6 +120,7 @@ Polyphony は、**アカウントごとに独立した WebKit のデータスト
 | F-21 | ブラウザタブ復元 | タブ一覧と各タブの最終 URL を再起動後に復元する | 必須 |
 | F-22 | タブ追加ボタン | タブバー右端の + は Muse アカウントを追加（5 件時は無効）。ブラウザタブの追加はロケーションバー右端の + | 必須 |
 | F-23 | ブラウザタブの表示名 | Web ページの title を表示し、空なら「ブラウザ N」、長い場合は末尾を省略する。title の変更に追随する | 必須 |
+| F-24 | 選択範囲の Markdown コピー | Muse アカウントタブでメッセージ本文を範囲選択して ⌘C すると、選択範囲を Markdown に変換してコピーする。対象外・変換失敗時は既定のコピーに任せる | 必須 |
 
 ### 4.2 アカウント分離方式
 
@@ -249,6 +251,21 @@ Polyphony は、**アカウントごとに独立した WebKit のデータスト
 - 対象は `[data-testid="hatch-chat-attachment-presentation-video"] [data-hatch-video-wrapper="true"] > img[aria-hidden="true"]` に限定する。lightbox や他の画像には適用しない。
 - 初期表示は poster ではなく動画の先頭フレームになる。
 - Muse の DOM 変更でセレクタが合わなくなった場合は、最終フレームを canvas で取得して poster を差し替える案（B）へ切り替える。
+
+### 4.11 Muse メッセージ本文の Markdown コピー
+
+- 対象は **Muse アカウントタブ（macOS）のみ**。ブラウザタブには適用しない。
+- `document` の `copy` イベントを capture フェーズで処理する。Muse の「...」メニューからのコピー経路には介入しない。`event.isTrusted` が false のコピー（スクリプト由来の `execCommand('copy')` など）は対象外とする。
+- 範囲選択が collapsed、または選択の開始点と終了点が同じ Muse メッセージ本文の外にある場合は、何もせず既定のコピーに任せる。入力欄・ボタン・`[role="textbox"]`・`contenteditable` はメッセージ本文として扱わない。
+- 選択範囲は `Range.cloneContents()` で複製し、複製した断片だけを Markdown に変換する。元の DOM は変更しない。
+- `clipboardData.setData("text/plain", markdown)` の成功後に `preventDefault()` と `stopImmediatePropagation()` を呼ぶ。
+- 変換対象は段落、見出し（`#`〜`######`）、`-` の箇条書き、番号付きリスト（`start` 属性を含む）、2 スペース単位のネスト、太字、斜体、インラインコード、リンク、`br` とする。ボタン、SVG・画像などのアイコン、`aria-hidden="true"`、`role="button"` / `role="img"` は除外する。
+- リストの途中を選択した場合、`cloneContents()` の断片に `li` だけが現れることがある。その場合は選択開始位置の元 DOM からリストの種類（`ul` / `ol`）、ネスト深さ、開始番号を求め、リスト項目として出力する。
+- 変換中に例外が起きた場合、Markdown が空になった場合、または `clipboardData` が取得できない場合は、既定のコピーにフォールバックする。
+- **Muse の DOM 依存**：
+  - メッセージ本文は `[data-hatch-assistant-message-body="true"]`、`[data-hatch-user-message-body="true"]`、`[data-testid*="hatch-chat-message-body"]`、`.hatch-chat-groupable-bubble` の順で祖先をたどって特定する。
+  - メッセージ本文の外とみなす要素は `textarea`、`input`、`select`、`[contenteditable]`（`true` / `plaintext-only` / 空）、`[role="textbox"]`、`button`、`[role="button"]`。
+  - Muse の DOM やクラス名が変わると、コピーが Markdown にならず既定のコピーへ戻る可能性がある。その場合はセレクタを再確認し、安定した識別方法がなければこの機能を保留して報告する。
 
 ## 5. 画面・操作
 
