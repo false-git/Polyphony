@@ -108,12 +108,18 @@ final class WebViewModel: NSObject, ObservableObject {
         #if os(iOS)
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
+        // Safari 相当のピンチズームを許可する。既定の false ではページの
+        // user-scalable / maximum-scale が優先され、Muse の maximum-scale=2
+        // を超えて拡大できない。true にすると WebKit が 1.0〜5.0 倍を許容する。
+        configuration.ignoresViewportScaleLimits = IOSWebViewZoomPolicy.ignoresViewportScaleLimits
         #endif
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
         #if os(macOS)
         webView.allowsMagnification = true
+        #elseif os(iOS)
+        webView.scrollView.bouncesZoom = IOSWebViewZoomPolicy.bouncesZoom
         #endif
 
         self.webView = webView
