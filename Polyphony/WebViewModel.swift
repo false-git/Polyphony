@@ -86,6 +86,15 @@ final class WebViewModel: NSObject, ObservableObject {
                     forMainFrameOnly: true
                 )
             )
+            #if os(macOS)
+            controller.addUserScript(
+                WKUserScript(
+                    source: MuseCopyMarkdownScript.source,
+                    injectionTime: .atDocumentEnd,
+                    forMainFrameOnly: true
+                )
+            )
+            #endif
         }
 
         let configuration = WKWebViewConfiguration()
