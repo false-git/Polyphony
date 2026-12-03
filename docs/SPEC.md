@@ -1,7 +1,7 @@
 # Polyphony 仕様書（SPEC）
 
 - 作成日：2026-11-30
-- 更新：2026-12-03 v0.26（Muse のメッセージ本文を範囲選択 + ⌘C で Markdown コピー）
+- 更新：2026-12-04 v0.27（iOS の Muse アカウントタブとブラウザタブに Safari 相当のピンチズームを追加）
 - 状態：**M4-5 / iOS 版 実装完了**（Muse の埋め込み動画 poster を修正。実機の Muse 動画確認はユーザー確認待ち）
 - 概要：Muse（muse.ai）の複数アカウントを、1つの macOS アプリ内で**分離して**使い分ける。同じウィンドウに通常のブラウザタブも置ける。複数ブラウザのプロファイル切替の代替。
 
@@ -446,6 +446,7 @@ Polyphony は、**アカウントごとに独立した WebKit のデータスト
 | 信頼性 | ブラウザタブの WebView 再生成 | `BrowserSessionStoreTests`。GUI 操作はユーザー確認待ち |
 | アクセシビリティ | VoiceOver で全アカウント・ブラウザタブと主要操作が読み上げられる | VoiceOver の実読み上げはユーザー確認待ち。AX のラベル・値・選択状態は Accessibility API で確認（M3-2、M4） |
 | アクセシビリティ | キーボードのみで追加・切替・名前変更・削除・スイッチ切替に到達できる | ショートカットで確認（M3-2）。ブラウザタブのロケーションバー操作はユーザー確認待ち（M4） |
+| 互換性 | iOS のピンチズーム | Muse アカウントタブとブラウザタブで、ページの `user-scalable` / `maximum-scale` に関係なく 1.0〜5.0 倍で拡大縮小できる。macOS は変更しない | `IOSWebViewZoomPolicyTests`。iOS シミュレータで `minimumZoomScale=1.0` / `maximumZoomScale=5.0` / `bouncesZoom=true` を確認。ピンチ・ダブルタップ操作はユーザー確認待ち |
 | アクセシビリティ | 状態を色だけで示さない | 選択状態は AX の value / trait でも示す |
 | アクセシビリティ | コントラスト比 4.5:1 以上（本文） | 目視・ツール確認 |
 
@@ -507,6 +508,7 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
 35. **AC-35** iOS のタブバー幅が 560pt 未満では「Enterで改行」の文字を隠してスイッチだけを表示し、560pt 以上ではラベルを表示する。accessibilityLabel は常に「Enterで改行」。
 36. **AC-36** iOS/macOS の起動時、タブ切替時、ブラウザタブ追加時に SwiftUI の `Publishing changes from within view updates` 警告が出ない。
 37. **AC-37** Muse のインラインチャット動画で、マウスオーバー解除後に黒い poster ではなく動画の最終フレームが表示される。lightbox や他の画像には影響しない。
+38. **AC-38** iOS 版の Muse アカウントタブとブラウザタブで、ページの `user-scalable` / `maximum-scale` に関係なくピンチズームとダブルタップズームができ、拡大は 5.0 倍まで可能。既存のスクロール・タブ切替・Enter 改行・長押し・リンク操作が変わらない。macOS の挙動は変わらない。
 
 ## 11. 決定事項と未決事項
 
@@ -593,6 +595,10 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
   - アカウント追加・名前変更はシートで行う。削除 UI は iOS の最小構成では提供しない。
   - iPad は同じ画面を広げて使う。Split View 等の専用 UI は作らない。
   - iOS のみ `allowsInlineMediaPlayback = true`、`mediaTypesRequiringUserActionForPlayback = []` を設定する。Muse のエージェント動画を全画面プレイヤーにせず、インラインで再生するため。macOS の設定は変更しない。
+  - iOS のみ `WKWebViewConfiguration.ignoresViewportScaleLimits = true`、`scrollView.bouncesZoom = true` を設定し、Safari 相当のピンチズームとダブルタップズームを許可する。Muse アカウントタブとブラウザタブは共通の `WebViewModel` を使うため、両方に適用される。macOS の挙動は変更しない。
+  - `ignoresViewportScaleLimits` により Muse の viewport（`maximum-scale=2`）を無視し、WebKit の実効範囲 1.0〜5.0 倍で拡大縮小できる。0.5 倍への縮小は、`minimum-scale=0.5` を注入しても WebKit が 1.0 に戻すため提供しない。
+  - 既存のスクロール・タブ切替・Enter 改行・長押し・リンク操作を壊さないよう、独自の `UIPinchGestureRecognizer` や document start の viewport 書き換えは行わず、WKWebView 標準のピンチ／ダブルタップに任せる。
+  - ピンチ・ダブルタップの実操作はユーザー確認待ち。シミュレータではビルド・起動・スクリーンショットと、ズーム設定値（1.0〜5.0、bouncesZoom）を確認する。
   - タブバー幅が 560pt 未満では「Enterで改行」の文字を隠してスイッチだけを表示し、560pt 以上ではラベルを表示する。accessibilityLabel は常に「Enterで改行」。判定は共有の純粋関数 `EnterNewlineLabelPolicy.shouldShowEnterNewlineLabel(width:)` を使う。
   - 起動時・タブ切替時・ブラウザタブ追加時に SwiftUI の `Publishing changes from within view updates` 警告を出さない。初期設定と初期ページ読み込みは次の main actor ターンへ遅延する。macOS も同様。
   - `isElementFullscreenEnabled` は今回は iOS でも true のまま。インライン再生で不十分な場合の次の候補として、iOS のみ false にする案を残す。
@@ -633,3 +639,4 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
 | 2026-12-01 | v0.23 | iOS タブバー幅が 560pt 未満のとき「Enterで改行」の文字を隠し、スイッチのみ表示。純粋関数と macOS テストを追加。AC-35 を追加 | iOS レイアウト改善（2026-12-01） |
 | 2026-12-01 | v0.24 | 起動・タブ切替・ブラウザタブ追加時の `Publishing changes` 警告を解消。iOS/macOS の初期設定と初期ページ読み込みを次の main actor ターンへ遅延。AC-36 を追加 | SwiftUI 実行時警告の修正（2026-12-01） |
 | 2026-12-03 | v0.25 | Muse のインライン動画に重なる黒い poster `<img>` を非表示にし、停止時に最終フレームを表示。AC-37 を追加 | 実機報告（2026-12-03） |
+| 2026-12-04 | v0.27 | iOS の Muse アカウントタブとブラウザタブに Safari 相当のピンチズームを追加。`ignoresViewportScaleLimits` と `bouncesZoom` を使い、実効 1.0〜5.0 倍。AC-38 を追加 | iOS ピンチズーム要件（2026-12-04） |
