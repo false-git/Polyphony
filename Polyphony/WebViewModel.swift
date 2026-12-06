@@ -95,6 +95,13 @@ final class WebViewModel: NSObject, ObservableObject {
                 )
             )
             #endif
+            controller.addUserScript(
+                WKUserScript(
+                    source: Self.htmlPreviewScrollNudgeScript,
+                    injectionTime: .atDocumentEnd,
+                    forMainFrameOnly: true
+                )
+            )
         }
 
         let configuration = WKWebViewConfiguration()
@@ -285,6 +292,111 @@ final class WebViewModel: NSObject, ObservableObject {
       } else {
         start();
       }
+    })();
+    """
+
+    /// Muse の htmlpreview プレビュー iframe は、読み込み後に
+    /// `html`/`body` の overflow を hidden から auto へ動的に切り替える。
+    /// WKWebView はこの変化をユーザースクロール可能領域として登録しない
+    /// ことがあり、ホイールや2本指スワイプでスクロールできない。
+    /// シェルがコンテンツ描画後に送る `html-preview-resize` を合図に、
+    /// iframe の幅を 1px 変えて戻し、再レイアウトで領域を登録させる。
+    private static let htmlPreviewScrollNudgeScript = """
+    (() => {
+      if (window.__polyphonyHtmlPreviewNudgeInstalled) return;
+      window.__polyphonyHtmlPreviewNudgeInstalled = true;
+      const HOST = 'htmlpreview.s.metaaiusercontent.com';
+      const states = new WeakMap();
+
+      const stateFor = (el) => {
+        let state = states.get(el);
+        if (!state) {
+          state = { timers: [], done: false, lastNudgeAt: 0 };
+          states.set(el, state);
+        }
+        return state;
+      };
+
+      const isPreviewFrame = (el) => {
+        if (!el || el.tagName !== 'IFRAME') return false;
+        try {
+          const url = new URL(el.src, location.href);
+          return url.hostname === HOST && url.searchParams.get('scrollable') === '1';
+        } catch (e) {
+          return false;
+        }
+      };
+
+      const nudge = (el, isFinal) => {
+        if (!isPreviewFrame(el)) return;
+        const state = stateFor(el);
+        if (isFinal) {
+          state.timers.forEach((timer) => clearTimeout(timer));
+          state.timers = [];
+          if (state.done) return;
+          state.done = true;
+        }
+        const now = Date.now();
+        if (now - state.lastNudgeAt < 250) return;
+        state.lastNudgeAt = now;
+        let width = 0;
+        try {
+          width = el.getBoundingClientRect().width;
+        } catch (e) {
+          return;
+        }
+        if (!(width > 0)) return;
+        const previousWidth = el.style.width;
+        try {
+          el.style.width = (width - 1) + 'px';
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              el.style.width = previousWidth;
+            });
+          });
+        } catch (e) {
+          el.style.width = previousWidth;
+        }
+      };
+
+      // シェルはコンテンツの高さが確定したときに html-preview-resize を送る。
+      // sandbox により origin は "null" になるため、source の一致で対象を特定する。
+      window.addEventListener('message', (event) => {
+        const data = event.data;
+        if (!data || data.type !== 'html-preview-resize') return;
+        const frames = document.querySelectorAll('iframe');
+        for (const frame of frames) {
+          if (frame.contentWindow === event.source) {
+            nudge(frame, true);
+            break;
+          }
+        }
+      }, false);
+
+      // メッセージを取りこぼした場合の保険。コンテンツ描画前のこともあるため
+      // done にはせず、複数回試す。
+      const scheduleFallback = (el) => {
+        const state = stateFor(el);
+        [600, 1800, 3500].forEach((delay) => {
+          state.timers.push(setTimeout(() => nudge(el, false), delay));
+        });
+      };
+
+      const observer = new MutationObserver((mutations) => {
+        for (const mutation of mutations) {
+          for (const node of mutation.addedNodes || []) {
+            if (!(node instanceof Element)) continue;
+            if (isPreviewFrame(node)) {
+              scheduleFallback(node);
+            } else if (node.querySelectorAll) {
+              node.querySelectorAll('iframe').forEach((el) => {
+                if (isPreviewFrame(el)) scheduleFallback(el);
+              });
+            }
+          }
+        }
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
     })();
     """
 
