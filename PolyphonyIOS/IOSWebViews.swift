@@ -48,6 +48,7 @@ struct IOSWebNavigationButtons: View {
 
 struct IOSAccountWebView: View {
     @ObservedObject var model: WebViewModel
+    let onDownloadCompleted: ((Result<URL, Error>) -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -67,7 +68,7 @@ struct IOSAccountWebView: View {
             Divider()
 
             ZStack {
-                IOSWebView(model: model)
+                IOSWebView(model: model, onDownloadCompleted: onDownloadCompleted)
 
                 if let message = model.errorMessage {
                     IOSLoadErrorView(
@@ -85,6 +86,7 @@ struct IOSAccountWebView: View {
 struct IOSBrowserWebView: View {
     @ObservedObject var model: WebViewModel
     let onAddTab: () -> Void
+    let onDownloadCompleted: ((Result<URL, Error>) -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -92,7 +94,7 @@ struct IOSBrowserWebView: View {
             Divider()
 
             ZStack {
-                IOSWebView(model: model)
+                IOSWebView(model: model, onDownloadCompleted: onDownloadCompleted)
 
                 if let message = model.errorMessage {
                     IOSLoadErrorView(
@@ -188,8 +190,10 @@ struct IOSBrowserLocationBar: View {
 
 struct IOSWebView: UIViewRepresentable {
     @ObservedObject var model: WebViewModel
+    let onDownloadCompleted: ((Result<URL, Error>) -> Void)?
 
     func makeUIView(context: Context) -> WKWebView {
+        model.onDownloadCompleted = onDownloadCompleted
         model.webView.removeFromSuperview()
         // makeUIView はビュー更新中に呼ばれる。loadInitialPageIfNeeded は
         // @Published の currentURL 等を更新するため、次の main actor ターンへ
@@ -201,7 +205,9 @@ struct IOSWebView: UIViewRepresentable {
         return model.webView
     }
 
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        model.onDownloadCompleted = onDownloadCompleted
+    }
 }
 
 private struct IOSLoadErrorView: View {
