@@ -4,6 +4,7 @@ import os
 import WebKit
 
 private let navigationLogger = Logger(subsystem: "net.wizard-limit.polyphony", category: "navigation")
+private let downloadLogger = Logger(subsystem: "net.wizard-limit.polyphony", category: "download")
 
 /// WKUserContentController はメッセージハンドラを強参照するため、
 /// WebViewModel への循環参照を避けるための弱参照プロキシ。
@@ -52,16 +53,29 @@ final class WebViewModel: NSObject, ObservableObject {
     private var hasLoadedInitialPage = false
     private(set) var isEnterNewlineEnabled = true
 
+    #if os(macOS)
+    private let downloadsDirectory: URL
+    private var reservedDownloadPaths: Set<String> = []
+    private var downloadDestinations: [ObjectIdentifier: URL] = [:]
+    /// テストと実測用。保存完了・失敗を MainActor 上で通知する。
+    var onDownloadCompleted: ((Result<URL, Error>) -> Void)?
+    #endif
+
     init(
         dataStore: WKWebsiteDataStore,
         initialURL: URL? = nil,
         mode: WebViewMode = .museAccount,
+        downloadsDirectory: URL? = nil,
         onURLChange: ((URL?) -> Void)? = nil
     ) {
         self.dataStore = dataStore
         self.mode = mode
         self.initialURL = initialURL
         self.onURLChange = onURLChange
+
+        #if os(macOS)
+        self.downloadsDirectory = downloadsDirectory ?? DownloadDestination.defaultDirectory()
+        #endif
 
         let controller = WKUserContentController()
         controller.addUserScript(
@@ -442,6 +456,19 @@ extension WebViewModel: WKNavigationDelegate {
             "decide scheme=\(url.scheme ?? "-", privacy: .public) host=\(url.host ?? "-", privacy: .public) frame=\(frameKind, privacy: .public) type=\(navigationAction.navigationType.rawValue)"
         )
 
+        #if os(macOS)
+        // `<a download>` によるダウンロード。blob: のメインフレームでも
+        // 表示遷移ではなく保存として扱う。通常の blob: 遷移はこの後
+        // URLPolicy が引き続き拒否する。
+        if navigationAction.shouldPerformDownload {
+            downloadLogger.info(
+                "navigationAction scheme=\(url.scheme ?? "-", privacy: .public) host=\(url.host ?? "-", privacy: .public) frame=\(frameKind, privacy: .public) type=\(navigationAction.navigationType.rawValue) shouldPerform=true"
+            )
+            decisionHandler(.download)
+            return
+        }
+        #endif
+
         if mode == .browser {
             decisionHandler(BrowserNavigationPolicy.isAllowed(url) ? .allow : .cancel)
             return
@@ -463,6 +490,61 @@ extension WebViewModel: WKNavigationDelegate {
             decisionHandler(.cancel)
         }
     }
+
+    #if os(macOS)
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationResponse: WKNavigationResponse,
+        decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void
+    ) {
+        let response = navigationResponse.response
+        let mime = response.mimeType ?? "-"
+        let isAttachment = Self.isAttachmentResponse(response)
+
+        if navigationResponse.isForMainFrame,
+           (!navigationResponse.canShowMIMEType || isAttachment) {
+            downloadLogger.debug(
+                "response download mime=\(mime, privacy: .public) canShow=\(navigationResponse.canShowMIMEType) attachment=\(isAttachment)"
+            )
+            decisionHandler(.download)
+            return
+        }
+
+        decisionHandler(.allow)
+    }
+
+    private static func isAttachmentResponse(_ response: URLResponse) -> Bool {
+        guard let http = response as? HTTPURLResponse,
+              let disposition = http.value(forHTTPHeaderField: "Content-Disposition")
+        else {
+            return false
+        }
+        return disposition.lowercased().contains("attachment")
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        navigationAction: WKNavigationAction,
+        didBecome download: WKDownload
+    ) {
+        download.delegate = self
+        let url = navigationAction.request.url
+        downloadLogger.debug(
+            "action became download scheme=\(url?.scheme ?? "-", privacy: .public) host=\(url?.host ?? "-", privacy: .public) shouldPerform=\(navigationAction.shouldPerformDownload)"
+        )
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        navigationResponse: WKNavigationResponse,
+        didBecome download: WKDownload
+    ) {
+        download.delegate = self
+        downloadLogger.debug(
+            "response became download mime=\(navigationResponse.response.mimeType ?? "-", privacy: .public) canShow=\(navigationResponse.canShowMIMEType)"
+        )
+    }
+    #endif
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         navigationLogger.debug("start host=\(webView.url?.host ?? "-", privacy: .public)")
@@ -500,6 +582,78 @@ extension WebViewModel: WKNavigationDelegate {
         fail(error, url: webView.url)
     }
 }
+
+#if os(macOS)
+extension WebViewModel: WKDownloadDelegate {
+    func download(
+        _ download: WKDownload,
+        decideDestinationUsing response: URLResponse,
+        suggestedFilename: String,
+        completionHandler: @escaping @MainActor (URL?) -> Void
+    ) {
+        let sanitized = DownloadDestination.sanitizedFilename(suggestedFilename)
+        let destination = DownloadDestination.uniqueFileURL(
+            in: downloadsDirectory,
+            filename: sanitized,
+            reservedPaths: reservedDownloadPaths
+        )
+
+        do {
+            try FileManager.default.createDirectory(
+                at: downloadsDirectory,
+                withIntermediateDirectories: true
+            )
+        } catch {
+            let nsError = error as NSError
+            downloadLogger.error(
+                "destination failed domain=\(nsError.domain, privacy: .public) code=\(nsError.code)"
+            )
+            completionHandler(nil)
+            return
+        }
+
+        reservedDownloadPaths.insert(destination.path)
+        downloadDestinations[ObjectIdentifier(download)] = destination
+        downloadLogger.info(
+            "destination mime=\(response.mimeType ?? "-", privacy: .public) expected=\(response.expectedContentLength) file=\(destination.lastPathComponent, privacy: .private) deduplicated=\(sanitized != suggestedFilename || destination.lastPathComponent != sanitized)"
+        )
+        completionHandler(destination)
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        let key = ObjectIdentifier(download)
+        guard let destination = downloadDestinations.removeValue(forKey: key) else {
+            downloadLogger.info("finished destination=unknown")
+            return
+        }
+
+        reservedDownloadPaths.remove(destination.path)
+        let size = (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        downloadLogger.info(
+            "finished bytes=\(size) file=\(destination.lastPathComponent, privacy: .private)"
+        )
+        onDownloadCompleted?(.success(destination))
+    }
+
+    func download(
+        _ download: WKDownload,
+        didFailWithError error: Error,
+        resumeData: Data?
+    ) {
+        let key = ObjectIdentifier(download)
+        let destination = downloadDestinations.removeValue(forKey: key)
+        if let destination {
+            reservedDownloadPaths.remove(destination.path)
+        }
+
+        let nsError = error as NSError
+        downloadLogger.error(
+            "failed domain=\(nsError.domain, privacy: .public) code=\(nsError.code) resumeData=\(resumeData?.count ?? 0) file=\(destination?.lastPathComponent ?? "-", privacy: .private)"
+        )
+        onDownloadCompleted?(.failure(error))
+    }
+}
+#endif
 
 extension WebViewModel: WKScriptMessageHandler {
     func userContentController(

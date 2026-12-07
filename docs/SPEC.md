@@ -1,7 +1,7 @@
 # Polyphony 仕様書（SPEC）
 
 - 作成日：2026-11-30
-- 更新：2026-12-04 v0.27（iOS の Muse アカウントタブとブラウザタブに Safari 相当のピンチズームを追加）
+- 更新：2026-12-07 v0.28（macOS の Muse で「HTML形式でダウンロード」を `~/Downloads` に保存できるようにする）
 - 状態：**M4-5 / iOS 版 実装完了**（Muse の埋め込み動画 poster を修正。実機の Muse 動画確認はユーザー確認待ち）
 - 概要：Muse（muse.ai）の複数アカウントを、1つの macOS アプリ内で**分離して**使い分ける。同じウィンドウに通常のブラウザタブも置ける。複数ブラウザのプロファイル切替の代替。
 
@@ -38,6 +38,7 @@ Polyphony は、**アカウントごとに独立した WebKit のデータスト
 - アカウントタブで許可ドメイン外の http/https メインフレーム遷移を、新しいブラウザタブで開く
 - Muse のテキストエリアで Enter は改行、Ctrl+Enter は送信（M3-5a）
 - Muse アカウントタブで、メッセージ本文の範囲選択 + ⌘C を Markdown の箇条書きとしてコピーする
+- macOS の Muse で「HTML形式でダウンロード」などの `<a download>` を `~/Downloads` に保存する（§4.12）
 - ブラウザタブ（全タブで `WKWebsiteDataStore.default()` を共有し、Muse アカウントとは独立）
 - ブラウザタブの追加・選択・閉じる操作と、ロケーションバー右端の +
 - ブラウザタブのロケーションバー（URL 入力、Enter、戻る、進む、再読み込み）
@@ -121,6 +122,7 @@ Polyphony は、**アカウントごとに独立した WebKit のデータスト
 | F-22 | タブ追加ボタン | タブバー右端の + は Muse アカウントを追加（5 件時は無効）。ブラウザタブの追加はロケーションバー右端の + | 必須 |
 | F-23 | ブラウザタブの表示名 | Web ページの title を表示し、空なら「ブラウザ N」、長い場合は末尾を省略する。title の変更に追随する | 必須 |
 | F-24 | 選択範囲の Markdown コピー | Muse アカウントタブでメッセージ本文を範囲選択して ⌘C すると、選択範囲を Markdown に変換してコピーする。対象外・変換失敗時は既定のコピーに任せる | 必須 |
+| F-25 | Muse の HTML ダウンロード | macOS の Muse で `<a download>` の blob を `~/Downloads` に保存する。通常の blob メインフレーム遷移は拒否する | 必須 |
 
 ### 4.2 アカウント分離方式
 
@@ -191,6 +193,7 @@ Polyphony は、**アカウントごとに独立した WebKit のデータスト
 - 自前のポリシー判定でキャンセルしたナビゲーション（`WebKitErrorDomain` 102）は、エラー画面を出さない。
 - `javascript:`、`data:`、`file:` などのスキームへの遷移は拒否する（ブラウザにも渡さない）。`about:blank` は許可する。
 - `blob:` は、元 URL がアカウントの許可ドメインの場合はサブフレームだけ許可する。ブラウザタブでは元 URL が http/https なら許可する。アカウントタブのメインフレームの blob は開かない。Muse のスペースは `blob:https://muse.ai/...` のサブフレームを使う。
+- `<a download>` など `WKNavigationAction.shouldPerformDownload` が true の保存要求は、`blob:` を含めて `.download` として扱う（§4.12）。`shouldPerformDownload` が false の通常の blob メインフレーム遷移は、従来どおり開かない。
 - アカウントタブでは、戻る・進む・再読み込み・ホームをコンテンツ内の操作バーとメニューに置く。アカウントタブにはアドレスバーを設けない（Muse 内の操作に限定するため）。
 - ブラウザタブでは、ロケーションバーに URL 入力、戻る、進む、再読み込みを置く。ホームは設けない。
 - ブラウザタブ内の `http`/`https` 遷移は、ホストを問わず同じタブで開く。メインフレームを既定ブラウザへ委譲しない。
@@ -266,6 +269,19 @@ Polyphony は、**アカウントごとに独立した WebKit のデータスト
   - メッセージ本文は `[data-hatch-assistant-message-body="true"]`、`[data-hatch-user-message-body="true"]`、`[data-testid*="hatch-chat-message-body"]`、`.hatch-chat-groupable-bubble` の順で祖先をたどって特定する。
   - メッセージ本文の外とみなす要素は `textarea`、`input`、`select`、`[contenteditable]`（`true` / `plaintext-only` / 空）、`[role="textbox"]`、`button`、`[role="button"]`。
   - Muse の DOM やクラス名が変わると、コピーが Markdown にならず既定のコピーへ戻る可能性がある。その場合はセレクタを再確認し、安定した識別方法がなければこの機能を保留して報告する。
+
+### 4.12 Muse の HTML ダウンロード
+
+- 対象は **macOS のみ**。iOS の保存 UI は変更しない。
+- `<a download>` など `WKNavigationAction.shouldPerformDownload` が true のナビゲーションは、`URLPolicy` の許可判定より先に `.download` として扱う。`blob:https://muse.ai/...` のメインフレームでも同じ。
+- 通常の `blob:` メインフレーム遷移は、`shouldPerformDownload` が false なら従来どおり拒否する。
+- メインフレームのレスポンスが `Content-Disposition: attachment`、または WebView が表示できない MIME タイプの場合は `.download` にする。
+- 保存先は `~/Downloads`。ディレクトリが無ければ作成する。
+- ファイル名は `WKDownloadDelegate` の `suggestedFilename` を使う。空・空白のみ、またはサニタイズ後に空になる場合は `download.html`。
+- ファイル名のパス区切り（`/`、`\`）と `:` は `_` に置換し、制御文字を除去する。前後の空白と `.` を落とす。長すぎる場合は拡張子を残して 200 バイト以内に切り詰める。
+- 同名ファイルがある場合は、拡張子の前に `-1`、`-2` を付けて空き名を探す。同時ダウンロード中の予約名も避ける。
+- 保存完了・失敗を `os.Logger`（category `download`）に記録する。サイズ、MIME、保存先種別、エラー種別を記録し、ファイル名は `.private` として扱う（通常の `log` 表示では伏せられる）。
+- ダウンロード管理 UI（一覧・進捗・再開）は設けない（§2.2）。
 
 ## 5. 画面・操作
 
@@ -434,6 +450,7 @@ Polyphony は、**アカウントごとに独立した WebKit のデータスト
 | セキュリティ | 認証情報の保存・エクスポート機能を持たない | 機能一覧で確認 |
 | セキュリティ | アカウント削除後、対象データが残らない | 削除フローは実装済み。実アカウントの削除は未実施のため実機確認は未確認（M2-3） |
 | 互換性 | macOS 27 以降で動作する | 開発・利用環境の macOS 27 で確認（実機確認はユーザー確認待ち） |
+| 互換性 | Muse の HTML ダウンロード | macOS で `<a download>` / blob の保存要求を `~/Downloads` に保存。通常の blob メインフレームは拒否 | WKDownload の統合テスト（約 1.16MB、即時 `revokeObjectURL`）とファイル名・保存先の単体テスト。実 Muse の操作確認はユーザー確認待ち（AC-39） |
 | 互換性 | Muse のテキストエリア DOM 変更への追随 | 2026-12-01 に実 Muse で確認済み（ユーザー）。変更時は機能を止めて報告（AC-15） |
 | 外観 | アプリアイコン | 1024×1024 の PNG から 16〜1024px の AppIcon を生成し、Asset Catalog に含める。Dock / Finder で確認（AC-14） |
 | 保守性 | 外部依存パッケージなし | `project.yml` に依存を追加しない |
@@ -509,6 +526,7 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
 36. **AC-36** iOS/macOS の起動時、タブ切替時、ブラウザタブ追加時に SwiftUI の `Publishing changes from within view updates` 警告が出ない。
 37. **AC-37** Muse のインラインチャット動画で、マウスオーバー解除後に黒い poster ではなく動画の最終フレームが表示される。lightbox や他の画像には影響しない。
 38. **AC-38** iOS 版の Muse アカウントタブとブラウザタブで、ページの `user-scalable` / `maximum-scale` に関係なくピンチズームとダブルタップズームができ、拡大は 5.0 倍まで可能。既存のスクロール・タブ切替・Enter 改行・長押し・リンク操作が変わらない。macOS の挙動は変わらない。
+39. **AC-39** macOS の Muse で「HTML形式でダウンロード」を実行すると、`~/Downloads` に HTML が保存され、内容が元の日記と一致する。`blob:` の通常のメインフレーム遷移は引き続き拒否される。ファイル名が空なら `download.html`、同名ファイルがあれば `-1`、`-2` が付く。iOS の保存 UI は変わらない。
 
 ## 11. 決定事項と未決事項
 
@@ -640,3 +658,4 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
 | 2026-12-01 | v0.24 | 起動・タブ切替・ブラウザタブ追加時の `Publishing changes` 警告を解消。iOS/macOS の初期設定と初期ページ読み込みを次の main actor ターンへ遅延。AC-36 を追加 | SwiftUI 実行時警告の修正（2026-12-01） |
 | 2026-12-03 | v0.25 | Muse のインライン動画に重なる黒い poster `<img>` を非表示にし、停止時に最終フレームを表示。AC-37 を追加 | 実機報告（2026-12-03） |
 | 2026-12-04 | v0.27 | iOS の Muse アカウントタブとブラウザタブに Safari 相当のピンチズームを追加。`ignoresViewportScaleLimits` と `bouncesZoom` を使い、実効 1.0〜5.0 倍。AC-38 を追加 | iOS ピンチズーム要件（2026-12-04） |
+| 2026-12-07 | v0.28 | macOS の Muse で `<a download>` と blob: の保存要求を WKDownload で `~/Downloads` に保存。ファイル名のサニタイズ・同名回避、通常の blob メインフレーム拒否を明記（§4.12） | Muse HTML ダウンロード修正（2026-12-07） |
