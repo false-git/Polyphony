@@ -10,6 +10,7 @@ struct IOSContentView: View {
 
     @State private var accountSessionStore = AccountSessionStore()
     @State private var browserSessionStore = BrowserSessionStore()
+    @StateObject private var downloadCoordinator = IOSDownloadCoordinator()
     @State private var didSetup = false
     @State private var didRunMaintenance = false
     @Environment(\.scenePhase) private var scenePhase
@@ -31,6 +32,14 @@ struct IOSContentView: View {
             Divider()
 
             content
+                .sheet(
+                    item: $downloadCoordinator.request,
+                    onDismiss: { downloadCoordinator.sheetDidDismiss() }
+                ) { request in
+                    IOSActivityView(fileURL: request.fileURL) {
+                        downloadCoordinator.complete(request)
+                    }
+                }
         }
         .background(Color(uiColor: .systemBackground))
         .onAppear {
@@ -65,8 +74,11 @@ struct IOSContentView: View {
             case .account(let id):
                 if store.accounts.contains(where: { $0.id == id }) {
                     let session = accountSessionStore.session(for: id)
-                    IOSAccountWebView(model: session.model)
-                        .id(session.id)
+                    IOSAccountWebView(
+                        model: session.model,
+                        onDownloadCompleted: downloadCoordinator.handle
+                    )
+                    .id(session.id)
                 } else {
                     IOSEmptyView(
                         onAddAccount: presentAddAccount,
@@ -77,8 +89,12 @@ struct IOSContentView: View {
             case .browser(let id):
                 if browserTabs.tabs.contains(where: { $0.id == id }) {
                     let session = browserSessionStore.session(for: id)
-                    IOSBrowserWebView(model: session.model, onAddTab: addBrowserTab)
-                        .id(ObjectIdentifier(session.model))
+                    IOSBrowserWebView(
+                        model: session.model,
+                        onAddTab: addBrowserTab,
+                        onDownloadCompleted: downloadCoordinator.handle
+                    )
+                    .id(ObjectIdentifier(session.model))
                 } else {
                     IOSEmptyView(
                         onAddAccount: presentAddAccount,
