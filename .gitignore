@@ -43,3 +43,6 @@ __pycache__/
 *.key
 secrets/
 credentials.json
+
+# ローカル専用（UDID / Team ID を含む）
+release-ios.local.conf
