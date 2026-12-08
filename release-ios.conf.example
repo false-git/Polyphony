@@ -1,0 +1,28 @@
+# release-ios.conf.example — release-ios.sh の設定ひな形
+#
+# 使い方:
+#   cp release-ios.conf.example release-ios.local.conf
+#   release-ios.local.conf の DEVICE_UDID と DEVELOPMENT_TEAM を自分の値にする
+#
+# release-ios.local.conf は .gitignore 済み（端末固有の値をコミットしない）。
+# 環境変数が設定されていれば、このファイルの値より優先される。
+
+# iPhone の UDID（必須）
+#   確認: xcrun devicectl list devices
+DEVICE_UDID="${DEVICE_UDID:-}"
+
+# Apple Developer の Team ID（必須）
+#   確認: Xcode の Signing & Capabilities、または
+#         xcodebuild -showBuildSettings | grep DEVELOPMENT_TEAM
+DEVELOPMENT_TEAM="${DEVELOPMENT_TEAM:-}"
+
+# ---- 任意設定（通常は変更不要） ----
+#
+# ビルド構成。デバッガを付けたいときだけ Debug。
+# CONFIGURATION="${CONFIGURATION:-Release}"
+#
+# プロファイルを期限の何日前に更新するか。
+# REFRESH_BEFORE_DAYS="${REFRESH_BEFORE_DAYS:-2}"
+#
+# インストール後にアプリを起動する。
+# LAUNCH="${LAUNCH:-0}"
