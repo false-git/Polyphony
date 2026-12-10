@@ -74,19 +74,15 @@ final class MacPopupPresenter: NSObject, PopupPresenting {
     }
 
     private func position(_ window: NSWindow, relativeTo session: PopupWebSession) {
-        guard let parent = session.hostWebView.window ?? NSApp.keyWindow ?? NSApp.mainWindow else {
-            window.center()
-            return
-        }
-
-        let parentFrame = parent.frame
-        let size = window.frame.size
-        window.setFrameOrigin(
-            NSPoint(
-                x: parentFrame.midX - size.width / 2,
-                y: parentFrame.midY - size.height / 2
-            )
+        let parent = session.hostWebView.window ?? NSApp.keyWindow ?? NSApp.mainWindow
+        let visibleFrame = (parent?.screen ?? NSScreen.main)?.visibleFrame
+        let frame = PopupWindowPlacement.initialFrame(
+            parentFrame: parent?.frame,
+            visibleFrame: visibleFrame,
+            desiredSize: window.frame.size,
+            minimumSize: Self.minimumSize
         )
+        window.setFrame(frame, display: false)
     }
 
     private static func windowSize(for features: WKWindowFeatures) -> NSSize {

@@ -170,7 +170,7 @@ WebKit が `createWebViewWith` に渡す `configuration` は、親 `WKWebView` �
 - **別ウィンドウ**を使う（シートではない）。OAuth は親画面と独立して操作でき、複数・ネストのポップアップも扱いやすいため。
 - `MacPopupPresenter` が `NSWindow` を生成し、`contentView` に子 `WKWebView` を置く。
 - スタイル：`.titled`、`.closable`、`.resizable`、`.miniaturizable`。`isReleasedWhenClosed = false`。
-- サイズ：`WKWindowFeatures` の `width` / `height` があれば使い、360〜1200 × 480〜1000 にクランプする。なければ 480×720。`x` / `y` は無視し、親ウィンドウの中央に配置する。
+- サイズ：`WKWindowFeatures` の `width` / `height` があれば使い、360〜1200 × 480〜1000 にクランプする。なければ 480×720。`x` / `y` は無視し、親ウィンドウの中央を基準に配置する。その後、そのウィンドウがある画面の `NSScreen.visibleFrame`（メニューバー・Dock を除く）に収まるよう原点を補正し、可視領域より大きい場合は可視領域のサイズまで縮める（最小 360×480 を維持）。親ウィンドウが取れない場合は可視領域の中央に置き、同じ補正を通す。
 - 親ウィンドウは `parent.webView.window` を使う。取得できない場合は `NSApp.keyWindow` → `NSApp.mainWindow` の順にフォールバックする。
 - フォーカス：`makeKeyAndOrderFront(nil)` でキーウィンドウにし、必要なら `NSApp.activate()` でアプリを前面にする。ユーザー操作が起点なのでフォーカス移動は許容する。
 - タイトル：ページ title を `window.title` に、ホストを `window.subtitle` に入れる。title が空ならホスト、ホストもなければ「接続」を表示する。
@@ -303,6 +303,12 @@ WebKit が `createWebViewWith` に渡す `configuration` は、親 `WKWebView` �
   - `webViewDidClose` が `.pageClosed` として閉じること。
   - ネストした `createWebViewWith` が子セッションを返し、上限超過で `nil` を返すこと。
   - title / host のフォールバック。
+- `PopupWindowPlacementTests`
+  - 可視領域に収まる場合は親ウィンドウ中央。
+  - 下・上にはみ出す場合は可視領域内へ原点を補正。
+  - メニューバー・Dock のインセットを尊重。
+  - 可視領域より大きい場合はサイズを縮め、最小 360×480 を維持。
+  - 親ウィンドウがない場合は可視領域の中央。
 - `WebViewModelPopupTests`
   - `makePopupIfNeeded` が、アカウントモード + プレゼンタあり + `about:blank` で非 `nil` の WebView を返し、プレゼンタを呼び、親の一覧に登録すること。
   - アカウントモード + プレゼンタあり + `.other` の https（任意ホスト）で非 `nil` を返すこと。
