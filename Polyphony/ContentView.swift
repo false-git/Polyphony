@@ -10,6 +10,7 @@ struct ContentView: View {
     @ObservedObject var enterNewlineSetting: EnterNewlineSetting
     @State private var sessionStore = AccountSessionStore()
     @State private var browserSessionStore = BrowserSessionStore()
+    @State private var popupPresenter = MacPopupPresenter()
     @State private var deletingAccountID: UUID?
     @State private var deletionError: String?
     @State private var didRunMaintenance = false
@@ -38,7 +39,11 @@ struct ContentView: View {
             content
         }
         .frame(minWidth: 720, minHeight: 480)
-        .background(WindowFrameAccessor())
+        .background(
+            WindowFrameAccessor {
+                sessionStore.closeAllPopups(reason: .mainWindowClosed)
+            }
+        )
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             sessionStore.flushAll()
             browserSessionStore.flushAll()
@@ -54,6 +59,7 @@ struct ContentView: View {
                 NSEvent.removeMonitor(keyMonitor)
                 self.keyMonitor = nil
             }
+            sessionStore.closeAllPopups(reason: .parentClosed)
         }
         .onChange(of: enterNewlineSetting.isEnabled) { _, enabled in
             sessionStore.setEnterNewlineEnabled(enabled)
@@ -255,6 +261,7 @@ struct ContentView: View {
             sessionStore.setOpenInBrowserTabHandler { url in
                 opener.open(url)
             }
+            sessionStore.setPopupPresenter(popupPresenter)
 
             browserTabs.ensureAtLeastOneTab()
             reconcileTabSelection()
