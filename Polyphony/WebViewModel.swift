@@ -5,6 +5,7 @@ import WebKit
 
 private let navigationLogger = Logger(subsystem: "net.wizard-limit.polyphony", category: "navigation")
 private let downloadLogger = Logger(subsystem: "net.wizard-limit.polyphony", category: "download")
+private let popupLogger = Logger(subsystem: "net.wizard-limit.polyphony", category: "popup")
 
 /// WKUserContentController はメッセージハンドラを強参照するため、
 /// WebViewModel への循環参照を避けるための弱参照プロキシ。
@@ -50,6 +51,8 @@ final class WebViewModel: NSObject, ObservableObject {
     private var onURLChange: ((URL?) -> Void)?
     private var onOpenInBrowserTab: ((URL) -> Void)?
     private var onTitleChange: ((String?) -> Void)?
+    private var popupPresenter: (any PopupPresenting)?
+    private var popups: [UUID: PopupWebSession] = [:]
     private var hasLoadedInitialPage = false
     private(set) var isEnterNewlineEnabled = true
 
@@ -172,6 +175,58 @@ final class WebViewModel: NSObject, ObservableObject {
 
     func setOpenInBrowserTabHandler(_ handler: ((URL) -> Void)?) {
         onOpenInBrowserTab = handler
+    }
+
+    func setPopupPresenter(_ presenter: (any PopupPresenting)?) {
+        popupPresenter = presenter
+    }
+
+    /// アカウントタブでポップアップ対象の新しいウィンドウ要求なら子セッションを
+    /// 生成し、WebKit に返す webView を返す。対象外なら nil。
+    func makePopupIfNeeded(
+        url: URL?,
+        navigationType: WKNavigationType,
+        configuration: WKWebViewConfiguration,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        guard mode == .museAccount else { return nil }
+        guard PopupNavigationPolicy.isPopupCandidate(
+            url: url,
+            navigationType: navigationType
+        ) else {
+            return nil
+        }
+        guard let popupPresenter else {
+            popupLogger.info(
+                "popup_presenter_missing host=\(url?.host ?? "-", privacy: .public)"
+            )
+            return nil
+        }
+
+        let session = PopupWebSession(
+            configuration: configuration,
+            parent: self,
+            depth: 1,
+            presenter: popupPresenter,
+            windowFeatures: windowFeatures
+        )
+        popups[session.id] = session
+        popupLogger.info(
+            "popup_open depth=1 host=\(url?.host ?? "-", privacy: .public)"
+        )
+        popupPresenter.present(session)
+        return session.webView
+    }
+
+    var popupCount: Int {
+        popups.count
+    }
+
+    func closeAllPopups(reason: PopupCloseReason) {
+        let sessions = Array(popups.values)
+        for session in sessions {
+            session.close(reason: reason)
+        }
     }
 
     func setTitleChangeHandler(_ handler: ((String?) -> Void)?) {
@@ -700,23 +755,37 @@ extension WebViewModel: WKUIDelegate {
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        guard let url = navigationAction.request.url else { return nil }
+        let requestedURL = navigationAction.request.url ?? URL(string: "about:blank")!
 
         navigationLogger.debug(
-            "newWindow scheme=\(url.scheme ?? "-", privacy: .public) host=\(url.host ?? "-", privacy: .public) type=\(navigationAction.navigationType.rawValue)"
+            "newWindow scheme=\(requestedURL.scheme ?? "-", privacy: .public) host=\(requestedURL.host ?? "-", privacy: .public) type=\(navigationAction.navigationType.rawValue)"
         )
 
         if mode == .browser {
-            if BrowserNavigationPolicy.isAllowed(url) {
+            if BrowserNavigationPolicy.isAllowed(requestedURL) {
                 webView.load(navigationAction.request)
             }
             return nil
         }
 
-        switch URLPolicy.accountIntent(for: url, isMainFrame: true) {
+        // ポップアップ対象なら、プレゼンタ未設定でもブラウザタブへ
+        // フォールバックせず nil を返す（Muse はハンドルが必要）。
+        if PopupNavigationPolicy.isPopupCandidate(
+            url: requestedURL,
+            navigationType: navigationAction.navigationType
+        ) {
+            return makePopupIfNeeded(
+                url: requestedURL,
+                navigationType: navigationAction.navigationType,
+                configuration: configuration,
+                windowFeatures: windowFeatures
+            )
+        }
+
+        switch URLPolicy.accountIntent(for: requestedURL, isMainFrame: true) {
         case .allow:
             // about:blank の新しいウィンドウは従来どおり開かない。
-            if URLPolicy.isAllowed(url) {
+            if URLPolicy.isAllowed(requestedURL) {
                 webView.load(navigationAction.request)
             }
         case .openInBrowserTab(let targetURL):
@@ -725,5 +794,19 @@ extension WebViewModel: WKUIDelegate {
             break
         }
         return nil
+    }
+}
+
+extension WebViewModel: PopupHosting {
+    var hostWebView: WKWebView {
+        webView
+    }
+
+    func attachPopup(_ popup: PopupWebSession) {
+        popups[popup.id] = popup
+    }
+
+    func detachPopup(_ popup: PopupWebSession) {
+        popups.removeValue(forKey: popup.id)
     }
 }

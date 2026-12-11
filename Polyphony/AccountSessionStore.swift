@@ -63,6 +63,7 @@ final class AccountSessionStore {
     private let lastURLStore: LastURLStore
     private(set) var isEnterNewlineEnabled = true
     private var openInBrowserTabHandler: ((URL) -> Void)?
+    private var popupPresenter: (any PopupPresenting)?
 
     init(lastURLStore: LastURLStore = LastURLStore()) {
         self.lastURLStore = lastURLStore
@@ -75,6 +76,7 @@ final class AccountSessionStore {
         let session = AccountSession(id: id, lastURLStore: lastURLStore)
         session.model.setEnterNewlineEnabled(isEnterNewlineEnabled)
         session.model.setOpenInBrowserTabHandler(openInBrowserTabHandler)
+        session.model.setPopupPresenter(popupPresenter)
         sessions[id] = session
         return session
     }
@@ -86,6 +88,13 @@ final class AccountSessionStore {
         }
     }
 
+    func setPopupPresenter(_ presenter: (any PopupPresenting)?) {
+        popupPresenter = presenter
+        for session in sessions.values {
+            session.model.setPopupPresenter(presenter)
+        }
+    }
+
     func setEnterNewlineEnabled(_ enabled: Bool) {
         isEnterNewlineEnabled = enabled
         for session in sessions.values {
@@ -93,9 +102,20 @@ final class AccountSessionStore {
         }
     }
 
+    func closeAllPopups(reason: PopupCloseReason) {
+        for session in sessions.values {
+            session.model.closeAllPopups(reason: reason)
+        }
+    }
+
     @discardableResult
     func removeSession(for id: UUID) -> AccountSession? {
-        sessions.removeValue(forKey: id)
+        guard let session = sessions.removeValue(forKey: id) else {
+            return nil
+        }
+        // データストアの削除より先に、そのアカウントのポップアップを閉じる。
+        session.model.closeAllPopups(reason: .accountDeleted)
+        return session
     }
 
     func flushAll() {
