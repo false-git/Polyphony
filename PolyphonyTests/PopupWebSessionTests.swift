@@ -84,6 +84,53 @@ final class PopupWebSessionTests: XCTestCase {
         XCTAssertEqual(presenter.dismissed.count, 2)
     }
 
+    func testParentHostWebViewForTopLevelPopupIsHostWebView() {
+        let (session, host, _) = makeSession()
+
+        XCTAssertTrue(session.parentHostWebView === host.hostWebView)
+        XCTAssertFalse(session.parentHostWebView === session.webView)
+    }
+
+    func testParentHostWebViewForNestedPopupIsParentPopupWebView() {
+        let (parentSession, _, presenter) = makeSession(depth: 1)
+        let (childConfiguration, _) = makeConfiguration()
+        let childWebView = parentSession.makeChildPopupIfNeeded(
+            url: URL(string: "https://example.com/oauth")!,
+            navigationType: .other,
+            configuration: childConfiguration,
+            windowFeatures: WKWindowFeatures()
+        )
+
+        guard let childSession = presenter.presented.first else {
+            return XCTFail("child popup was not presented")
+        }
+        XCTAssertTrue(childWebView === childSession.webView)
+        XCTAssertTrue(childSession.parentHostWebView === parentSession.webView)
+        XCTAssertFalse(childSession.parentHostWebView === childSession.webView)
+    }
+
+    func testHostWebViewStillReturnsSessionOwnWebView() {
+        let (session, host, _) = makeSession()
+
+        XCTAssertTrue(session.hostWebView === session.webView)
+        XCTAssertFalse(session.hostWebView === host.hostWebView)
+
+        let (parentSession, _, presenter) = makeSession(depth: 1)
+        let (childConfiguration, _) = makeConfiguration()
+        _ = parentSession.makeChildPopupIfNeeded(
+            url: URL(string: "https://example.com/oauth")!,
+            navigationType: .other,
+            configuration: childConfiguration,
+            windowFeatures: WKWindowFeatures()
+        )
+
+        guard let childSession = presenter.presented.first else {
+            return XCTFail("child popup was not presented")
+        }
+        XCTAssertTrue(childSession.hostWebView === childSession.webView)
+        XCTAssertFalse(childSession.hostWebView === parentSession.webView)
+    }
+
     func testNestedDepthLimitPreventsChildCreation() {
         let (session, _, presenter) = makeSession(depth: PopupNavigationPolicy.maximumDepth)
         let (childConfiguration, _) = makeConfiguration()

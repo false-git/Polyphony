@@ -192,6 +192,13 @@ final class PopupWebSession: NSObject {
         currentHost
     }
 
+    /// 配置の基準となる親の WebView。自分自身の webView ではなく、
+    /// アカウントタブ（`WebViewModel.webView`）または親ポップアップの
+    /// webView を返す。
+    var parentHostWebView: WKWebView? {
+        parent?.hostWebView
+    }
+
     var popupCount: Int {
         childPopups.count
     }

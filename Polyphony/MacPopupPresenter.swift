@@ -74,11 +74,16 @@ final class MacPopupPresenter: NSObject, PopupPresenting {
     }
 
     private func position(_ window: NSWindow, relativeTo session: PopupWebSession) {
-        let parent = session.hostWebView.window ?? NSApp.keyWindow ?? NSApp.mainWindow
-        let visibleFrame = (parent?.screen ?? NSScreen.main)?.visibleFrame
+        // 配置の基準はポップアップ自身の webView ではなく、アカウントタブ
+        // （または親ポップアップ）の webView。無ければキー／メインウィンドウ、
+        // それも無ければ可視領域の中央に置く。
+        let hostWindow = session.parentHostWebView?.window
+        let parent = hostWindow ?? NSApp.keyWindow ?? NSApp.mainWindow
+        let screen = parent?.screen ?? NSScreen.main ?? NSScreen.screens.first
+
         let frame = PopupWindowPlacement.initialFrame(
             parentFrame: parent?.frame,
-            visibleFrame: visibleFrame,
+            visibleFrame: screen?.visibleFrame,
             desiredSize: window.frame.size,
             minimumSize: Self.minimumSize
         )
