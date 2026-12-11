@@ -1,5 +1,6 @@
 import Combine
 import SwiftUI
+import UIKit
 
 struct IOSContentView: View {
     @ObservedObject var store: AccountStore
@@ -10,6 +11,7 @@ struct IOSContentView: View {
 
     @State private var accountSessionStore = AccountSessionStore()
     @State private var browserSessionStore = BrowserSessionStore()
+    @State private var popupPresenter = IOSPopupPresenter()
     @StateObject private var downloadCoordinator = IOSDownloadCoordinator()
     @State private var didSetup = false
     @State private var didRunMaintenance = false
@@ -47,6 +49,10 @@ struct IOSContentView: View {
         }
         .onDisappear {
             flushSessions()
+            accountSessionStore.closeAllPopups(reason: .parentClosed)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)) { _ in
+            accountSessionStore.closeAllPopups(reason: .parentClosed)
         }
         .onChange(of: enterNewlineSetting.isEnabled) { _, enabled in
             accountSessionStore.setEnterNewlineEnabled(enabled)
@@ -138,6 +144,7 @@ struct IOSContentView: View {
         accountSessionStore.setOpenInBrowserTabHandler { url in
             opener.open(url)
         }
+        accountSessionStore.setPopupPresenter(popupPresenter)
 
         browserTabs.ensureAtLeastOneTab()
         reconcileTabSelection()
