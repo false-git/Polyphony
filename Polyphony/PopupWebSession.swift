@@ -290,6 +290,22 @@ extension PopupWebSession: WKNavigationDelegate {
 }
 
 extension PopupWebSession: WKUIDelegate {
+    #if os(macOS)
+    func webView(
+        _ webView: WKWebView,
+        runOpenPanelWith parameters: WKOpenPanelParameters,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor ([URL]?) -> Void
+    ) {
+        FileOpenPanelCoordinator.shared.present(
+            request: FileOpenPanelRequest(parameters: parameters),
+            from: webView,
+            surface: .popup,
+            completion: completionHandler
+        )
+    }
+    #endif
+
     func webView(
         _ webView: WKWebView,
         createWebViewWith configuration: WKWebViewConfiguration,
