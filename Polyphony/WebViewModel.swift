@@ -749,6 +749,22 @@ extension WebViewModel: WKScriptMessageHandler {
 }
 
 extension WebViewModel: WKUIDelegate {
+    #if os(macOS)
+    func webView(
+        _ webView: WKWebView,
+        runOpenPanelWith parameters: WKOpenPanelParameters,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor ([URL]?) -> Void
+    ) {
+        FileOpenPanelCoordinator.shared.present(
+            request: FileOpenPanelRequest(parameters: parameters),
+            from: webView,
+            surface: mode == .museAccount ? .account : .browser,
+            completion: completionHandler
+        )
+    }
+    #endif
+
     func webView(
         _ webView: WKWebView,
         createWebViewWith configuration: WKWebViewConfiguration,

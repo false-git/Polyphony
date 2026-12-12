@@ -1,8 +1,8 @@
 # Polyphony 仕様書（SPEC）
 
 - 作成日：2026-11-30
-- 更新：2026-12-11 v0.30（アカウントタブのポップアップ対応）
-- 状態：**M6 実装完了**（手動確認の一部はユーザー確認待ち。結果は `docs/MEASURE-M6.md` に記録）
+- 更新：2026-12-12 v0.31（チャットの添付（ファイル選択）対応）
+- 状態：**M7 実装完了**（macOS のアカウントタブ・ブラウザタブの添付はユーザー確認済み。ポップアップ・iOS・送信などは未確認。結果は `docs/MEASURE-M7.md` に記録）
 - 概要：Muse（muse.ai）の複数アカウントを、1つの macOS アプリ内で**分離して**使い分ける。同じウィンドウに通常のブラウザタブも置ける。複数ブラウザのプロファイル切替の代替。
 
 ---
@@ -40,6 +40,7 @@ Polyphony は、**アカウントごとに独立した WebKit のデータスト
 - Muse アカウントタブで、メッセージ本文の範囲選択 + ⌘C を Markdown の箇条書きとしてコピーする
 - macOS と iOS の Muse で「HTML形式でダウンロード」などの `<a download>` を保存する（macOS は `~/Downloads`、iOS は共有シート。§4.12）
 - アカウントタブのコネクタ接続などで発生する新しいウィンドウ要求を、アプリ内の子 WebView で開く（§4.13）
+- macOS の Muse やブラウザタブ、ポップアップ内の `<input type="file">` から、OS 標準のファイル選択パネルでファイルを選べる（§4.14）。iOS は WebKit 既定のファイル選択を使う
 - ブラウザタブ（全タブで `WKWebsiteDataStore.default()` を共有し、Muse アカウントとは独立）
 - ブラウザタブの追加・選択・閉じる操作と、ロケーションバー右端の +
 - ブラウザタブのロケーションバー（URL 入力、Enter、戻る、進む、再読み込み）
@@ -52,7 +53,7 @@ Polyphony は、**アカウントごとに独立した WebKit のデータスト
 
 ### 2.2 やらないこと（非スコープ）
 
-M6 時点では扱わない。
+M7 時点では扱わない。
 
 - **Cookie のインポート・エクスポート**（Netscape cookies.txt / JSON / `Cookie:` ヘッダの取り込みを含む）
 - 認証コード・電話番号・メールアドレスの保存、自動入力、自動ログイン
@@ -72,6 +73,10 @@ M6 時点では扱わない。
 - ブックマーク、閲覧履歴の一覧、ダウンロード管理、検索エンジン連携
 - ブラウザタブの共有データ（default ストア）を削除する UI
 - アカウントとブラウザタブの間での Cookie・localStorage の共有・移行
+- ドラッグ＆ドロップによるファイル添付、カメラ撮影、写真ライブラリ専用 UI、スキャン
+- ファイル内容の変換・圧縮・プレビュー・画像リサイズ、アップロード進捗・中断・再試行 UI
+- `accept` 属性に基づくファイル種別のフィルタ（`WKOpenPanelParameters` は `accept` を公開しない）
+- iOS 独自のファイル選択実装（WebKit 既定を使う）、iOS のディレクトリ選択の独自対応
 - Enter / Ctrl+Enter のキーバインドを利用者が変更する設定
 - 配布・署名・公証、App Sandbox、App Store 配布
 - 自動更新（Sparkle 等）
@@ -127,6 +132,7 @@ M6 時点では扱わない。
 | F-24 | 選択範囲の Markdown コピー | Muse アカウントタブでメッセージ本文を範囲選択して ⌘C すると、選択範囲を Markdown に変換してコピーする。対象外・変換失敗時は既定のコピーに任せる | 必須 |
 | F-25 | Muse の HTML ダウンロード | macOS の Muse で `<a download>` の blob を `~/Downloads` に保存する。通常の blob メインフレーム遷移は拒否する | 必須 |
 | F-26 | アカウントタブのポップアップ | `about:blank` とスクリプトの `window.open` による https を、アプリ内の子 WebView で開く。アカウントのデータストアを引き継ぎ、macOS は別ウィンドウ、iOS はページシートで表示する（§4.13） | 必須 |
+| F-27 | チャットの添付（ファイル選択） | macOS のアカウントタブ・ブラウザタブ・ポップアップの `<input type="file">` を `NSOpenPanel` で選択する。複数選択・ディレクトリ要求・キャンセル・再入を扱う。iOS は WebKit 既定のファイル選択を使う（§4.14） | 必須 |
 
 ### 4.2 アカウント分離方式
 
@@ -198,6 +204,7 @@ M6 時点では扱わない。
   - `target=_blank` リンク（`.linkActivated`）の許可ドメインの `http`/`https` は、従来どおり同じ WebView に読み込む。
   - `target=_blank` リンクの許可ドメイン外の `http`/`https` は、従来どおり新しいブラウザタブで開く。
   - ポップアップ内のメインフレームは `https` を任意ホストで許可し、`http` メインフレームと危険なスキームを拒否する。
+- ファイル選択はナビゲーションとして扱わない。macOS では `<input type="file">` の要求を `WKUIDelegate` の `runOpenPanelWith` で受け、`NSOpenPanel` を表示する（§4.14）。選択された URL を WebKit に返し、Polyphony 自身は URL を開かない。iOS は WebKit 既定のファイル選択に任せる。
 - アカウントタブのサブフレーム（埋め込み・ログイン部品・計測ピクセル等）は外部ブラウザへ渡さず、WebView 内で読み込む。サブフレームの読み込み失敗でメイン画面をエラー表示にしない。
 - 自前のポリシー判定でキャンセルしたナビゲーション（`WebKitErrorDomain` 102）は、エラー画面を出さない。
 - `javascript:`、`data:`、`file:` などのスキームへの遷移は拒否する（ブラウザにも渡さない）。`about:blank` は許可する（アカウントタブの新しいウィンドウ要求では §4.13 のポップアップになる）。
@@ -343,6 +350,22 @@ M6 時点では扱わない。
   - open / close（理由）/ ブロックしたスキームを、ホスト名・深さまで記録する。URL 全体、クエリ・フラグメント、Cookie、認証情報、ページ内容は記録しない。
   - ポップアップのメインフレームで任意の https を許可するため、現在のホストをタイトル・サブタイトル・prompt に表示する。http メインフレームと危険なスキームは拒否し、認証情報の自動入力・保存は行わない。
 
+### 4.14 ファイル選択（チャットの添付）
+
+- 対象は macOS のアカウントタブ、ブラウザタブ、アカウントタブのポップアップ。ブラウザタブのポップアップは非スコープ（§2.2）。
+- `<input type="file">` のクリックは `WKUIDelegate` の `webView(_:runOpenPanelWith:initiatedByFrame:completionHandler:)` で受け、`WKOpenPanelParameters` の `allowsMultipleSelection` と `allowsDirectories` を `FileOpenPanelRequest` に写す。`runOpenPanelWith` の実装は macOS のみとし、iOS では実装しない。
+- macOS では `NSOpenPanel` を親ウィンドウに対するシートとして表示する。
+  - 親ウィンドウは `webView.window` を第一候補とし、取得できない場合は `NSApp.keyWindow` → `NSApp.mainWindow` の順にフォールバックする。どれも取得できない場合はパネルを表示せず、`completionHandler(nil)` を呼ぶ。
+  - `allowsDirectories == false` のとき `canChooseFiles = true`、`canChooseDirectories = false` にする。`allowsDirectories == true` のとき `canChooseDirectories = true`、`canChooseFiles = false` にする。
+  - `allowsMultipleSelection` は要求どおりに設定する。`canCreateDirectories = false`、`resolvesAliases = true` とする。
+  - 応答が `.OK` なら `panel.urls` を返す。`.cancel` または URL が空なら `nil` を返す。
+  - アプリ全体で同時に 1 つのパネルだけを表示する。表示中に二重クリックや別タブ・ポップアップから要求が来た場合は、2 つ目のパネルを開かず `filepanel_busy` を記録して `completionHandler(nil)` を呼ぶ。
+  - 完了ハンドラは要求ごとに 1 回だけ呼ぶ。キャンセル・失敗・busy も必ず `nil` で完了する。
+- `accept` 属性は `WKOpenPanelParameters` から取得できないため、パネルではファイル種別を制限しない。選択後の受け入れ可否は WebKit / Muse に委ねる。
+- 選択された URL は WebKit の完了ハンドラに渡すだけで、Polyphony は内容を読まない・変換しない・永続化しない。macOS の App Sandbox は無効であり、URL はユーザーの元ファイルを指す。アップロード前にファイルを移動・削除した場合は WebKit / Muse 側の失敗として扱い、アプリはクラッシュしない。
+- ログは `os.Logger`（category `filepanel`）に、open / complete / cancel / fail / busy と、件数・種別（ファイル／ディレクトリ）、複数選択・ディレクトリ要求の有無、失敗理由（`no_window` / `no_presenter`）だけを記録する。ファイル名、パス、拡張子、URL、内容、Cookie、認証情報は記録しない。
+- iOS は WebKit 既定のファイル選択をそのまま使う。Polyphony 独自の `runOpenPanelWith` を実装せず、現在の添付操作の挙動を変えない。iOS のファイル選択ログは Polyphony からは出さない。
+
 ## 5. 画面・操作
 
 ### 5.1 メインウィンドウ
@@ -361,6 +384,7 @@ M6 時点では扱わない。
 - 保存済みブラウザタブが無い初回起動でも、ブラウザタブを 1 枚用意する。最後の 1 枚を閉じた場合も、空のブラウザタブを 1 枚作成して選択する。
 - アカウントタブで許可ドメイン外の http/https メインフレームリンクをクリックすると、新しいブラウザタブが追加され、そのタブへ切り替わる。
 - アカウントタブのポップアップは、macOS では独立した別ウィンドウとして親ウィンドウ中央に開き、画面の可視領域内に補正する。タイトルバーの × と Esc で閉じられる。iOS ではページシートとして開き、ナビゲーションバーの「閉じる」と下方向のスワイプで閉じられる。
+- 添付ボタンなどで `<input type="file">` が要求されると、macOS では OS 標準の `NSOpenPanel` を親ウィンドウのシートとして開く。Polyphony 独自のファイル選択画面は持たない。iOS は WebKit 既定のファイル選択を開く。
 - タブが 0 件時：WebView の代わりに空状態（説明と「Museアカウントを追加」「ブラウザタブを追加」ボタン）。
 
 ### 5.2 アカウント追加・編集シート
@@ -443,6 +467,7 @@ M6 時点では扱わない。
 - 認証コード、電話番号、メールアドレス、Cookie の値、セッション情報を、ログ・クラッシュレポート・UserDefaults に残さない。
 - WebView の表示内容（Muse の画面）をスクリーンショットとして保存する機能は持たない。
 - ポップアップは open / close（理由）/ ブロックしたスキームを、ホスト名・深さまで記録する。URL 全体、クエリ・フラグメント、Cookie、認証情報、ページ内容は記録しない。
+- macOS のファイル選択は、open / complete / cancel / fail / busy と、件数・種別（ファイル／ディレクトリ）、複数選択・ディレクトリ要求の有無、失敗理由だけを記録する。ファイル名、パス、拡張子、URL、内容、Cookie、認証情報は記録しない。iOS は WebKit 既定のため Polyphony のファイル選択ログは出さない。
 
 ## 7. データ
 
@@ -522,6 +547,7 @@ M6 時点では扱わない。
 | 保守性 | 遷移ポリシーに単体テストがある | `xcodebuild test`（M1、M4 で外部リンク意図と blob: を追加） |
 | 外観 | ブラウザタブの表示名 | Web ページの title。空は「ブラウザ N」、長い場合は末尾省略。title 変更に追随 | `BrowserTabStoreTests` とタイトル監視テスト。GUI 確認はユーザー確認待ち |
 | 互換性 | ブラウザタブの textarea / contenteditable | Enter 改行 / Ctrl+Enter 送信。ログイン・認証系とロケーションバーは対象外 | `MuseTextInputScriptTests` / `BrowserSessionStoreTests` |
+| 互換性 | macOS のファイル選択（チャットの添付） | アカウントタブ・ブラウザタブ・ポップアップの `<input type="file">` を `NSOpenPanel` のシートで選択する。複数選択・ディレクトリ要求・キャンセル・再入を扱い、パネルはアプリ全体で 1 つに制限する | `FileOpenPanelPolicyTests` / `FileOpenPanelCoordinatorTests`。macOS のアカウントタブとブラウザタブは 2026-12-12 に添付までユーザー確認済み。送信・複数選択・キャンセル・再入・ポップアップは未確認（AC-46、AC-49） |
 | 外観 | アカウントタブとブラウザタブの上部バーの高さ | 36pt で統一。タブ切替時の移動がないことを GUI で確認（ユーザー確認待ち） |
 | 互換性 | Muse スペースの blob: サブフレーム | `URLPolicyTests` で許可。実スペースの表示はユーザー確認待ち |
 | 信頼性 | ブラウザタブの WebView 再生成 | `BrowserSessionStoreTests`。GUI 操作はユーザー確認待ち |
@@ -553,6 +579,10 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
 未確認：VoiceOver の実読み上げ（AC-10）、サインアウト独立性（AC-04）、実アカウント削除（AC-05）、⌘3〜⌘5（AC-06）、5 アカウント時メモリ、外部リンク実クリック（AC-08）。実画面でのページ復元（AC-07）も未確認。AC-23〜AC-28 の GUI 操作（上部バー高さ、+ / ×、Muse スペース表示、WebView 再生成、ブラウザタブのタイトル表示、contenteditable 入力）もユーザー確認待ち。最後のブラウザタブを閉じた際の空タブ作成も GUI 確認待ち。実アカウントの削除・サインアウト・実メッセージ送信は行っていない。
 
 M6 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M6.md` に記録している。実機確認のうち未確認の項目は同メモに明記し、確認済みとして扱わない。
+
+M7 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M7.md` に記録している。macOS build / test（176 件、0 失敗）と iOS build は成功した。macOS のアカウントタブとブラウザタブでは、添付パネルが開き、ファイルを添付できることをユーザー確認済み（2026-12-12）。送信、複数選択、キャンセル、二重クリック、ポップアップ、iOS 実機の既定ファイル選択は未確認として扱う。
+
+ブラウザタブの Telegram Web の特定チャットで添付が開かない件は、Safari でも同じチャットで開かないことをユーザーが確認している。Telegram Web と WebKit の組み合わせの制約として Polyphony の対象外とする。
 
 1. **AC-01** `xcodegen generate && xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -configuration Debug -derivedDataPath .build build` が成功し、`xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -destination 'platform=macOS' -derivedDataPath .build test` が成功する。
 2. **AC-02** 初回起動時、アカウントが 0 件なら「アカウント 1」が作成され、Muse のログイン画面が表示される。
@@ -599,6 +629,11 @@ M6 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M6.md
 43. **AC-43** ポップアップの初期 `about:blank` が許可され、メインフレームは https を任意ホストで許可する。http メインフレーム、`javascript:`、`data:`、`file:`、独自スキームは拒否される。現在のホストが macOS のサブタイトルまたは iOS の prompt に表示される。
 44. **AC-44** `window.close()`、macOS の × / Esc、iOS の「閉じる」/ スワイプでポップアップを閉じられる。閉じた後、Muse の `window.open` ハンドルの `closed` が成立し、孤児ウィンドウが残らない。アカウント削除、メインウィンドウ終了、シーン破棄、アプリ終了でもポップアップが残らない。
 45. **AC-45** 複数ポップアップとポップアップからのポップアップが動作し、深さ上限を超えた場合は開かない。macOS でポップアップ表示中にタブ・アカウントを切り替えてもポップアップは維持され、発生元アカウントのデータストアを使う。iOS はポップアップ表示中にタブ操作ができず、閉じた後に再開できる。ブラウザタブの `window.open` の挙動は変わらず、既存テストがすべて成功する。
+46. **AC-46** macOS の Muse アカウントタブで添付ボタンを押すと、親ウィンドウに対する `NSOpenPanel` のシートが開き、ファイルを添付できることをユーザー確認済み（2026-12-12）。`allowsMultipleSelection` と `allowsDirectories` が `WKOpenPanelParameters` に従うことは単体テストで確認済み。送信、複数選択、キャンセル時の後始末、再入は未確認。
+47. **AC-47** iOS の Muse アカウントタブでは、従来どおり WebKit 既定のファイル選択で添付できる。Polyphony は iOS に独自の `runOpenPanelWith` を実装せず、添付操作の挙動を変えない。実機操作はユーザー確認待ち。
+48. **AC-48** macOS でパネル表示中に二重クリックや別画面からの要求があっても、パネルは 1 つだけ開く。2 つ目の要求はキャンセルとして扱われ、完了ハンドラは各要求につき 1 回だけ呼ばれる。親ウィンドウ／プレゼンタが取得できない場合は、パネルを出さずに `nil` を返し、失敗をログに残す。
+49. **AC-49** macOS のブラウザタブでは、添付パネルが開き、ファイルを添付できることをユーザー確認済み（2026-12-12）。アカウントタブのポップアップは、現時点でファイル入力のある画面がなく未確認（コード経路とビルドのみ確認）。既存の `window.open`、ポップアップの表示・閉じる、ナビゲーション、ダウンロード、最終 URL 保存の挙動は変わらず、既存テストがすべて成功する。
+50. **AC-50** ファイル選択のログには、open / complete / cancel / fail / busy と、件数・種別（ファイル／ディレクトリ）だけが記録される。ファイル名、パス、拡張子、内容、URL、Cookie、認証情報は記録されない。アプリがファイル内容を読み取ったり変換したりしない。
 
 ## 11. 決定事項と未決事項
 
@@ -645,6 +680,8 @@ M6 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M6.md
 | アカウント保存 | UserDefaults に JSON | 件数が少なく、移行も容易 |
 | 認証コード・パスワード | 保存・自動入力しない | 認証情報を保持しない |
 | メール項目 | 表示用の任意入力。サイトから取得しない | 秘密情報を増やさず、識別を助ける |
+| macOS のファイル選択 | `NSOpenPanel` を親ウィンドウのシートで表示。アプリ全体で 1 パネル、再入は `nil`。`accept` フィルタは行わない | ユーザー決定（2026-12-12）。Muse の添付ボタン無反応への対応（M7） |
+| iOS のファイル選択 | WebKit 既定のファイル選択を使い、独自の `runOpenPanelWith` は実装しない | ユーザー確認（2026-12-12）。既定動作を上書きして壊さないため |
 | 参照実装 | 見ない（クリーンルーム） | 指定された制約。設計は Apple 公開 API と一般知識のみ |
 
 ### 11.2 未決事項
@@ -694,6 +731,7 @@ M6 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M6.md
   - `isElementFullscreenEnabled` は今回は iOS でも true のまま。インライン再生で不十分な場合の次の候補として、iOS のみ false にする案を残す。
   - アカウントタブのポップアップは `IOSPopupPresenter` と `PopupViewController` でページシート表示する。アクティブなシーンの最上位からモーダルを出し、既存ポップアップがあればその上にネストする。ナビゲーションバーに title・ホスト・「閉じる」を置き、スワイプでも閉じられる（§4.13）。
   - ポップアップはバックグラウンド移行では維持し、シーン破棄・切断時に閉じる。
+  - ファイル選択は WebKit 既定の動作を使う。Polyphony は iOS に `runOpenPanelWith` を実装しない。WebKit 既定のファイル選択を上書きして現在の添付操作を壊さないため、アカウントタブ・ブラウザタブ・ポップアップのいずれも変更しない（§4.14）。
 - アイコン: 既存の AppIcon を元に iOS 用 AppIcon セットを生成し、1024 marketing アイコンを含める。
 - ビルド確認:
   - macOS: `xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -destination 'platform=macOS' -derivedDataPath .build test`
@@ -735,3 +773,4 @@ M6 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M6.md
 | 2026-12-07 | v0.28 | macOS の Muse で `<a download>` と blob: の保存要求を WKDownload で `~/Downloads` に保存。ファイル名のサニタイズ・同名回避、通常の blob メインフレーム拒否を明記（§4.12） | Muse HTML ダウンロード修正（2026-12-07） |
 | 2026-12-07 | v0.29 | iOS でも `shouldPerformDownload` を保存として扱い、一時ディレクトリに保存後に `UIActivityViewController`（共有シート）で「ファイルに保存」できるようにする。キャンセル・完了後の一時ファイル削除を明記（§4.12、AC-39） | iOS Muse HTML ダウンロード対応（2026-12-07） |
 | 2026-12-11 | v0.30 | アカウントタブのポップアップ対応を追加。`about:blank` とスクリプトの `window.open` による https をアプリ内の子 WKWebView で開き、macOS は別ウィンドウ、iOS はページシートで表示する。データストア引き継ぎ、ナビゲーションポリシー、タイトル・ホスト表示、閉じる・後始末、複数・ネスト（上限 3）、ログ方針を記載（§4.13、AC-40〜AC-45） | Muse コネクタ接続の `window.open` 対応（M6） |
+| 2026-12-12 | v0.31 | macOS のチャット添付に対応。アカウントタブ・ブラウザタブ・ポップアップの `<input type="file">` を `NSOpenPanel` のシートで選択し、複数選択・ディレクトリ要求・キャンセル・再入（アプリ全体で 1 パネル）を扱う。`accept` フィルタなし、ファイル URL を永続化しないこと、ログは件数・種別までを記載。iOS は WebKit 既定のファイル選択を使い、独自実装を追加しない（§4.14、AC-46〜AC-50） | Muse チャットの添付ボタンが無反応だった対応（M7） |
