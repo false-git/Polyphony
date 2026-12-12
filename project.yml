@@ -57,6 +57,7 @@ targets:
           - WindowFrameAccessor.swift
           - WindowFrameClamping.swift
           - MacPopupPresenter.swift
+          - MacFileOpenPanel.swift
           - Assets.xcassets
       - path: PolyphonyIOS
     settings:
