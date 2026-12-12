@@ -2,7 +2,7 @@
 
 - 作成日：2026-11-30
 - 更新：2026-12-12 v0.31（チャットの添付（ファイル選択）対応）
-- 状態：**M7 実装完了**（手動確認の一部はユーザー確認待ち。結果は `docs/MEASURE-M7.md` に記録）
+- 状態：**M7 実装完了**（macOS のアカウントタブ・ブラウザタブの添付はユーザー確認済み。ポップアップ・iOS・送信などは未確認。結果は `docs/MEASURE-M7.md` に記録）
 - 概要：Muse（muse.ai）の複数アカウントを、1つの macOS アプリ内で**分離して**使い分ける。同じウィンドウに通常のブラウザタブも置ける。複数ブラウザのプロファイル切替の代替。
 
 ---
@@ -547,7 +547,7 @@ M7 時点では扱わない。
 | 保守性 | 遷移ポリシーに単体テストがある | `xcodebuild test`（M1、M4 で外部リンク意図と blob: を追加） |
 | 外観 | ブラウザタブの表示名 | Web ページの title。空は「ブラウザ N」、長い場合は末尾省略。title 変更に追随 | `BrowserTabStoreTests` とタイトル監視テスト。GUI 確認はユーザー確認待ち |
 | 互換性 | ブラウザタブの textarea / contenteditable | Enter 改行 / Ctrl+Enter 送信。ログイン・認証系とロケーションバーは対象外 | `MuseTextInputScriptTests` / `BrowserSessionStoreTests` |
-| 互換性 | macOS のファイル選択（チャットの添付） | アカウントタブ・ブラウザタブ・ポップアップの `<input type="file">` を `NSOpenPanel` のシートで選択する。複数選択・ディレクトリ要求・キャンセル・再入を扱い、パネルはアプリ全体で 1 つに制限する | `FileOpenPanelPolicyTests` / `FileOpenPanelCoordinatorTests`。実 Muse・実ファイルでの添付操作はユーザー確認待ち（AC-46、AC-49） |
+| 互換性 | macOS のファイル選択（チャットの添付） | アカウントタブ・ブラウザタブ・ポップアップの `<input type="file">` を `NSOpenPanel` のシートで選択する。複数選択・ディレクトリ要求・キャンセル・再入を扱い、パネルはアプリ全体で 1 つに制限する | `FileOpenPanelPolicyTests` / `FileOpenPanelCoordinatorTests`。macOS のアカウントタブとブラウザタブは 2026-12-12 に添付までユーザー確認済み。送信・複数選択・キャンセル・再入・ポップアップは未確認（AC-46、AC-49） |
 | 外観 | アカウントタブとブラウザタブの上部バーの高さ | 36pt で統一。タブ切替時の移動がないことを GUI で確認（ユーザー確認待ち） |
 | 互換性 | Muse スペースの blob: サブフレーム | `URLPolicyTests` で許可。実スペースの表示はユーザー確認待ち |
 | 信頼性 | ブラウザタブの WebView 再生成 | `BrowserSessionStoreTests`。GUI 操作はユーザー確認待ち |
@@ -580,7 +580,9 @@ AC-15（実 Muse の Enter=改行 / Ctrl+Enter=送信、ON/OFF スイッチを�
 
 M6 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M6.md` に記録している。実機確認のうち未確認の項目は同メモに明記し、確認済みとして扱わない。
 
-M7 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M7.md` に記録している。macOS build / test（176 件、0 失敗）と iOS build は成功した。実 Muse・実ファイルでの添付操作、iOS 実機の既定ファイル選択は未確認（ユーザー確認待ち）として扱う。
+M7 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M7.md` に記録している。macOS build / test（176 件、0 失敗）と iOS build は成功した。macOS のアカウントタブとブラウザタブでは、添付パネルが開き、ファイルを添付できることをユーザー確認済み（2026-12-12）。送信、複数選択、キャンセル、二重クリック、ポップアップ、iOS 実機の既定ファイル選択は未確認として扱う。
+
+ブラウザタブの Telegram Web の特定チャットで添付が開かない件は、Safari でも同じチャットで開かないことをユーザーが確認している。Telegram Web と WebKit の組み合わせの制約として Polyphony の対象外とする。
 
 1. **AC-01** `xcodegen generate && xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -configuration Debug -derivedDataPath .build build` が成功し、`xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -destination 'platform=macOS' -derivedDataPath .build test` が成功する。
 2. **AC-02** 初回起動時、アカウントが 0 件なら「アカウント 1」が作成され、Muse のログイン画面が表示される。
@@ -627,10 +629,10 @@ M7 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M7.md
 43. **AC-43** ポップアップの初期 `about:blank` が許可され、メインフレームは https を任意ホストで許可する。http メインフレーム、`javascript:`、`data:`、`file:`、独自スキームは拒否される。現在のホストが macOS のサブタイトルまたは iOS の prompt に表示される。
 44. **AC-44** `window.close()`、macOS の × / Esc、iOS の「閉じる」/ スワイプでポップアップを閉じられる。閉じた後、Muse の `window.open` ハンドルの `closed` が成立し、孤児ウィンドウが残らない。アカウント削除、メインウィンドウ終了、シーン破棄、アプリ終了でもポップアップが残らない。
 45. **AC-45** 複数ポップアップとポップアップからのポップアップが動作し、深さ上限を超えた場合は開かない。macOS でポップアップ表示中にタブ・アカウントを切り替えてもポップアップは維持され、発生元アカウントのデータストアを使う。iOS はポップアップ表示中にタブ操作ができず、閉じた後に再開できる。ブラウザタブの `window.open` の挙動は変わらず、既存テストがすべて成功する。
-46. **AC-46** macOS の Muse アカウントタブで添付ボタンを押すと、親ウィンドウに対する `NSOpenPanel` のシートが開く。`allowsMultipleSelection` と `allowsDirectories` が `WKOpenPanelParameters` に従う。キャンセルすると添付されず、パネルが残らない。1 件または複数件を選ぶと Muse の添付として扱われ、送信できる。実操作はユーザー確認待ち。
+46. **AC-46** macOS の Muse アカウントタブで添付ボタンを押すと、親ウィンドウに対する `NSOpenPanel` のシートが開き、ファイルを添付できることをユーザー確認済み（2026-12-12）。`allowsMultipleSelection` と `allowsDirectories` が `WKOpenPanelParameters` に従うことは単体テストで確認済み。送信、複数選択、キャンセル時の後始末、再入は未確認。
 47. **AC-47** iOS の Muse アカウントタブでは、従来どおり WebKit 既定のファイル選択で添付できる。Polyphony は iOS に独自の `runOpenPanelWith` を実装せず、添付操作の挙動を変えない。実機操作はユーザー確認待ち。
 48. **AC-48** macOS でパネル表示中に二重クリックや別画面からの要求があっても、パネルは 1 つだけ開く。2 つ目の要求はキャンセルとして扱われ、完了ハンドラは各要求につき 1 回だけ呼ばれる。親ウィンドウ／プレゼンタが取得できない場合は、パネルを出さずに `nil` を返し、失敗をログに残す。
-49. **AC-49** macOS のブラウザタブとアカウントタブのポップアップでも、同じ添付操作が動く。既存の `window.open`、ポップアップの表示・閉じる、ナビゲーション、ダウンロード、最終 URL 保存の挙動は変わらない。既存テストがすべて成功する。
+49. **AC-49** macOS のブラウザタブでは、添付パネルが開き、ファイルを添付できることをユーザー確認済み（2026-12-12）。アカウントタブのポップアップは、現時点でファイル入力のある画面がなく未確認（コード経路とビルドのみ確認）。既存の `window.open`、ポップアップの表示・閉じる、ナビゲーション、ダウンロード、最終 URL 保存の挙動は変わらず、既存テストがすべて成功する。
 50. **AC-50** ファイル選択のログには、open / complete / cancel / fail / busy と、件数・種別（ファイル／ディレクトリ）だけが記録される。ファイル名、パス、拡張子、内容、URL、Cookie、認証情報は記録されない。アプリがファイル内容を読み取ったり変換したりしない。
 
 ## 11. 決定事項と未決事項
