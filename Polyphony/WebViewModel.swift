@@ -120,6 +120,18 @@ final class WebViewModel: NSObject, ObservableObject {
                     forMainFrameOnly: true
                 )
             )
+            // Muse のタイムラインは仮想リストで行を入れ替える。WebKit の
+            // scroll anchoring が行の高さ変化に反応して位置を補正し、上へ
+            // 戻されるように見えるため、対象コンテナだけ anchoring を止める。
+            #if os(macOS)
+            controller.addUserScript(
+                WKUserScript(
+                    source: MuseScrollAnchorStyle.source,
+                    injectionTime: .atDocumentEnd,
+                    forMainFrameOnly: true
+                )
+            )
+            #endif
         }
 
         let configuration = WKWebViewConfiguration()

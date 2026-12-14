@@ -33,9 +33,14 @@ final class BrowserSessionStoreTests: XCTestCase {
 
         // 入力スクリプト + タイトル監視。Muse だけ動画 poster 非表示の CSS、
         // 範囲選択コピーの Markdown 変換、htmlpreview iframe のスクロール
-        // 領域を再登録する nudge を追加する。
+        // 領域を再登録する nudge、タイムラインの scroll anchoring 無効化
+        // （macOS のみ）を追加する。
         XCTAssertEqual(browserModel.webView.configuration.userContentController.userScripts.count, 2)
+        #if os(macOS)
+        XCTAssertEqual(museModel.webView.configuration.userContentController.userScripts.count, 6)
+        #else
         XCTAssertEqual(museModel.webView.configuration.userContentController.userScripts.count, 5)
+        #endif
     }
 
     func testEnterNewlineSettingAppliesToBrowserSessions() {
