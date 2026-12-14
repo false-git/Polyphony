@@ -3,7 +3,7 @@
 - 対象 SPEC：`docs/SPEC.md` v0.31（§4.15 を新設し、v0.32 にする）
 - 前提：M7 完了（`main` = `c0aa17f`）。macOS 27、Xcode 27、Swift 6 言語モード、XcodeGen
 - 作成日：2026-12-13
-- 状態：**M8-1 完了（M8-2 実装中）**
+- 状態：**M8 完了（M8-1〜M8-3）**。SPEC v0.32・`docs/MEASURE-M8.md` 作成済み
 - 作業ブランチ：`m8`（`main` の `c0aa17f` から作成済み）
 - 関連資料：`docs/MEASURE-M8.md`（M8-3 で作成）、調査用の一時ビルド（未コミット）
 
