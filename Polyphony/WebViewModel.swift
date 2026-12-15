@@ -51,8 +51,6 @@ final class WebViewModel: NSObject, ObservableObject {
     let dataStore: WKWebsiteDataStore
 
     static let titleMessageHandlerName = "polyphonyTitle"
-    // M10-1 診断用（M10-2 で削除する）。
-    private static let titleDiagnosticMessageHandlerName = "polyphonyTitleDiag"
 
     private static let museHomeURL = URL(string: "https://muse.ai/")!
     private let initialURL: URL?
@@ -63,10 +61,7 @@ final class WebViewModel: NSObject, ObservableObject {
     private var popups: [UUID: PopupWebSession] = [:]
     private var hasLoadedInitialPage = false
     private(set) var isEnterNewlineEnabled = true
-    // M10-1 診断用（M10-2 で削除する）。
-    private var titleDiagObservation: NSKeyValueObservation?
-    private var titleDiagLastWebTitle: String?
-    private var titleDiagHasWebTitleSample = false
+    private var titleObservation: NSKeyValueObservation?
 
     #if os(macOS)
     private let downloadsDirectory: URL
@@ -178,20 +173,21 @@ final class WebViewModel: NSObject, ObservableObject {
             WeakScriptMessageHandler(target: self),
             name: Self.titleMessageHandlerName
         )
-        controller.add(
-            WeakScriptMessageHandler(target: self),
-            name: Self.titleDiagnosticMessageHandlerName
-        )
         webView.navigationDelegate = self
         webView.uiDelegate = self
 
-        // M10-1 診断用（M10-2 で削除する）。KVO の発火有無だけを記録し、
-        // pageTitle は更新しない。
-        titleDiagObservation = webView.observe(\.title, options: [.new]) { [weak self] _, _ in
-            Task { @MainActor [weak self] in
-                self?.logTitleDiagnostic("kvoTitle")
+        // 戻る・進むのページキャッシュ復元では titleMessage も didFinish も
+        // 来ないが、復元後に WebKit が webView.title を更新して KVO を発火する。
+        titleObservation = webView.observe(\.title, options: [.new]) { [weak self, weak webView] _, _ in
+            Task { @MainActor [weak self, weak webView] in
+                guard let self, let webView else { return }
+                self.updatePageTitleFromWebViewTitle(webView.title)
             }
         }
+    }
+
+    deinit {
+        titleObservation?.invalidate()
     }
 
     func loadInitialPageIfNeeded() {
@@ -357,52 +353,24 @@ final class WebViewModel: NSObject, ObservableObject {
         }
     }
 
-    private func updatePageTitle(_ raw: String?, source: String) {
+    private func updatePageTitle(_ raw: String?) {
         let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = (trimmed?.isEmpty == false) ? trimmed : nil
-        let changed = pageTitle != title
-        // M10-1 診断用（M10-2 で削除する）。
-        logTitleDiagnostic(
-            "pageTitleSet",
-            extra: "source=\(source) changed=\(changed) newTitlePresent=\(title != nil) newTitleLen=\(title?.count ?? 0)"
-        )
-        guard changed else { return }
+        guard pageTitle != title else { return }
         pageTitle = title
         onTitleChange?(title)
     }
 
-    /// ナビゲーション完了時のフォールバック。WKWebView.title がまだ nil の間に
-    /// タイトル監視スクリプトが先に title を通知しても、その値を消さない。
-    private func updatePageTitleFromNavigation() {
-        guard let raw = webView.title else { return }
+    /// KVO とナビゲーション完了時のフォールバックから呼ぶ。
+    /// 遷移中は WKWebView.title が一時的に空になることがあり、その直後に正しい値で
+    /// KVO が発火する実測があるため、nil / 空白は無視する。タイトル監視スクリプトが
+    /// 先に title を通知しても、その値を空で消さない。
+    /// 単体テストからも呼べるよう internal にしている。
+    func updatePageTitleFromWebViewTitle(_ raw: String?) {
+        guard let raw else { return }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        updatePageTitle(trimmed, source: "navigation")
-    }
-
-    /// M10-1 診断用（M10-2 で削除する）。
-    /// タイトル本文・URL のパスやクエリは記録せず、ホスト名と長さ・変化有無だけを残す。
-    private func logTitleDiagnostic(_ event: String, extra: String = "") {
-        let raw = webView.title
-        let titleChanged: Bool
-        if titleDiagHasWebTitleSample {
-            titleChanged = titleDiagLastWebTitle != raw
-        } else {
-            titleChanged = true
-        }
-        titleDiagLastWebTitle = raw
-        titleDiagHasWebTitleSample = true
-
-        let trimmedWebTitle = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalizedWebTitle = (trimmedWebTitle?.isEmpty == false) ? trimmedWebTitle : nil
-        let sameAsPageTitle = normalizedWebTitle == pageTitle
-
-        var fields = "titleDiag event=\(event) host=\(webView.url?.host ?? "-")"
-        if !extra.isEmpty {
-            fields += " \(extra)"
-        }
-        fields += " titlePresent=\(raw != nil) titleLen=\(raw?.count ?? 0) titleChanged=\(titleChanged) pageTitlePresent=\(pageTitle != nil) pageTitleLen=\(pageTitle?.count ?? 0) sameAsPageTitle=\(sameAsPageTitle)"
-        navigationLogger.debug("\(fields, privacy: .public)")
+        updatePageTitle(trimmed)
     }
 
     private static let titleObserverScript = """
@@ -414,18 +382,6 @@ final class WebViewModel: NSObject, ObservableObject {
           window.webkit.messageHandlers.polyphonyTitle.postMessage(document.title || '');
         } catch (e) {}
       };
-      // M10-1 診断用（M10-2 で削除する）。
-      const notifyDiagnostic = (payload) => {
-        try {
-          window.webkit.messageHandlers.polyphonyTitleDiag.postMessage(payload);
-        } catch (e) {}
-      };
-      window.addEventListener('pageshow', (event) => {
-        notifyDiagnostic(event.persisted ? 'pageshow:1' : 'pageshow:0');
-      });
-      window.addEventListener('popstate', () => {
-        notifyDiagnostic('popstate');
-      });
       const start = () => {
         notify();
         const target = document.head || document.documentElement;
@@ -684,31 +640,25 @@ extension WebViewModel: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         navigationLogger.debug("start host=\(webView.url?.host ?? "-", privacy: .public)")
-        // M10-1 診断用（M10-2 で削除する）。
-        logTitleDiagnostic("didStartProvisional")
         isLoading = true
         errorMessage = nil
         failedURL = nil
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        // M10-1 診断用（M10-2 で削除する）。
-        logTitleDiagnostic("didCommit")
         refreshNavigationState()
         applyEnterNewlineSetting()
         updateCurrentURL(webView.url)
-        updatePageTitleFromNavigation()
+        updatePageTitleFromWebViewTitle(webView.title)
         onURLChange?(webView.url)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        // M10-1 診断用（M10-2 で削除する）。
-        logTitleDiagnostic("didFinish")
         isLoading = false
         refreshNavigationState()
         applyEnterNewlineSetting()
         updateCurrentURL(webView.url)
-        updatePageTitleFromNavigation()
+        updatePageTitleFromWebViewTitle(webView.title)
         onURLChange?(webView.url)
     }
 
@@ -831,31 +781,8 @@ extension WebViewModel: WKScriptMessageHandler {
         _ userContentController: WKUserContentController,
         didReceive message: WKScriptMessage
     ) {
-        if message.name == Self.titleDiagnosticMessageHandlerName {
-            // M10-1 診断用（M10-2 で削除する）。
-            let payload = message.body as? String ?? "-"
-            switch payload {
-            case "pageshow:1":
-                logTitleDiagnostic("pageshow", extra: "persisted=true")
-            case "pageshow:0":
-                logTitleDiagnostic("pageshow", extra: "persisted=false")
-            case "popstate":
-                logTitleDiagnostic("popstate")
-            default:
-                logTitleDiagnostic("unknownDiagnostic")
-            }
-            return
-        }
         guard message.name == Self.titleMessageHandlerName else { return }
-        let rawMessage = message.body as? String
-        let trimmed = rawMessage?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalized = (trimmed?.isEmpty == false) ? trimmed : nil
-        // M10-1 診断用（M10-2 で削除する）。
-        logTitleDiagnostic(
-            "titleMessage",
-            extra: "receivedPresent=\(rawMessage != nil) receivedLen=\(rawMessage?.count ?? 0) willChange=\(normalized != pageTitle)"
-        )
-        updatePageTitle(rawMessage, source: "message")
+        updatePageTitle(message.body as? String)
     }
 }
 

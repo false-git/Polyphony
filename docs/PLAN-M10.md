@@ -3,7 +3,7 @@
 - 対象 SPEC：`docs/SPEC.md` v0.33（M10-3 で v0.34 に更新予定。詳細は未確定）
 - 前提：M9 完了（`main` = `88e1f77`）。macOS 27、Xcode 27、Swift 6 言語モード、XcodeGen
 - 作成日：2026-12-16
-- 状態：**承認済み・M10-1 完了（原因確定）、M10-2 着手前**（2026-12-16 承認・診断実施）
+- 状態：**承認済み・M10-1 完了（原因確定）・M10-2 完了（M10-3 は実機確認後に指示）**（2026-12-16）
 - 作業ブランチ：未作成（承認後に `main` から `m10` を作成予定）
 - 関連資料：`docs/MEASURE-M10.md`（M10-3 で作成予定）、`docs/PLAN-M9.md`、`docs/MEASURE-M9.md`
 
@@ -223,11 +223,13 @@ M10-1 の成果物は `docs/PLAN-M10.md` と一時診断ログ。診断ログは
 
 M10-1 の結果、仮説が片方だけと確定した場合は、対応する案だけを実装してよい（例：`pageshow` は来るが KVO が来ない／来るが title が古いまま、など）。その場合も決定内容をこの節に追記する。
 
-### 5.5 タイトルが空のときの扱い（要決定）
+M10-1 の実測（§1.4）を踏まえた M10-2 の確定方針は §5.7 に記録する。
+
+### 5.5 タイトルが空のときの扱い（§5.7 で確定）
 
 - 現行：スクリプトの `document.title || ''` は `updatePageTitle` で nil になり、タブは「ブラウザ N」へ戻る。`updatePageTitleFromNavigation` は空を無視する。
 - 案 A で KVO の空 title をそのまま `updatePageTitle` に渡すと、ページ遷移中の一時的な nil でタブが「ブラウザ N」へちらつく可能性がある。
-- 推奨：KVO 経由では空/nil を無視する（`updatePageTitleFromNavigation` と同じ扱い）。空タイトルへの変化はスクリプトの post（`pageshow` 再通知を含む）に任せる。ただし戻る先が空タイトルのページの場合に前のタイトルが残る可能性があるため、M10-1 で空タイトルページの復元も確認し、必要なら KVO でも「復元時は空をクリアする」扱いを検討する。この判断は未確定。
+- 推奨：KVO 経由では空/nil を無視する（`updatePageTitleFromNavigation` と同じ扱い）。空タイトルへの変化はスクリプトの post に任せる。戻る先が空タイトルのページの場合の扱いは §5.7 に明記する。
 
 ### 5.6 テスト案
 
@@ -244,12 +246,28 @@ M10-1 の結果、仮説が片方だけと確定した場合は、対応する�
   - 既存の `WebViewModelNavigationFailureTests` 5 件と `BrowserSessionStoreTests` を含む 189 件が回帰しない。
 - **iOS**：共有する `WebViewModel` の変更のため、`PolyphonyIOS` のビルド成功を確認する。iOS 実機の戻る操作はユーザー確認待ち。
 
+### 5.7 M10-2 の決定（2026-12-16、M10-1 実測を反映）
+
+1. **案 A（KVO 監視）を採用する（必須）**  
+   `WebViewModel` の init で `webView.observe(\.title, options: [.new])` を保持し、発火時に `webView.title` を `updatePageTitleFromWebViewTitle(_:)` へ渡す。実測で復元後に KVO が正しいタイトル（len=22）で発火していることを確認済み。`NSKeyValueObservation` はプロパティで保持し、`deinit` で `invalidate()` する。テストから同じ入口を呼べるよう `updatePageTitleFromWebViewTitle(_:)` は internal にする。
+2. **案 B（`pageshow` / `popstate` の再通知）は採用しない**  
+   実測では `pageshow`（`persisted=true`）時点のタイトルが len=0（空）で、その直後に KVO が正しい len=22 を発火する。`pageshow` で `document.title || ""` を無条件に再通知すると、一瞬「ブラウザ N」にクリアしてから戻るちらつきが起きる。空を条件付きで除外すれば実測ケースでは何もせず、KVO で足りている。SPA の `document.title` 変更は既存の `MutationObserver` と KVO が拾う。将来 KVO が発火しない復元経路が見つかった場合に、非空のみ再通知する形を別途検討する。
+3. **案 C（`didFinish` 後の遅延再取得）は採用しない**  
+   実測で戻る操作（-999 のキャンセル経路）では `didFinish` 自体が来ないため。固定遅延のタイミング依存も避ける。
+4. **空/nil タイトルの扱い**  
+   KVO と `didCommit` / `didFinish` の共通入口 `updatePageTitleFromWebViewTitle(_:)` は nil / 空 / 空白のみを無視する（実測の 78 → 0 → 22 の遷移で 0 を捨て、22 を採用するため）。通常読み込みでページのタイトルが空になった場合は、従来どおりスクリプトの `titleMessage`（空文字）が `updatePageTitle(nil)` を呼び、タブは「ブラウザ N」になる。  
+   一方、**復元先が元々タイトル空のページだった場合**は、BFCache 復元で `titleMessage` が来ず KVO も空で無視されるため、前のページのタイトルが残る（既知の未対応ケース）。このケースは M10-1 で実測しておらず、タイミング依存のクリアを入れずに M10-2 では変更しない。M10-3 の手動確認で必要なら別途対応を提案する。
+5. **診断コードの削除**  
+   `titleDiag` ログ、`polyphonyTitleDiag` ハンドラ、`titleDiagnostic*` プロパティ、一時 KVO 診断、`pageshow` / `popstate` 診断リスナーをすべて削除する。
+6. **テスト**  
+   実 WKWebView から `polyphonyTitle` ハンドラを外した状態で `document.title` を変更し、KVO のみで `pageTitle` と `onTitleChange` が更新されることを確認する。空/nil/空白の無視、復元を模した空タイトル → 非空タイトルの遷移、SPA 的な連続変更と `pageshow`、trim と同値の重複抑止を追加する。既存 189 件は書き換えない。
+
 ## 6. 実装単位
 
 | ID | 内容 | 完了条件 |
 | --- | --- | --- |
 | M10-1 | 診断ログの追加と原因の確定 | §4 の診断ログを一時追加し、ユーザーに再現してもらい、戻る操作時のタイトル遷移を記録する。原因と仮説の確定/棄却を §1.4 / §4.3 に記録する。恒久修正は含めない。`M10-1: 戻る操作のタイトル不更新の原因特定` でコミットする（診断ログは M10-2 で削除） |
-| M10-2 | 修正実装とテスト | M10-1 の結果に基づき、案 B（pageshow/popstate）と案 A（KVO）を実装する（確定した方のみでも可）。診断ログを削除する。新規テストを追加し、macOS の build / test が成功する。`M10-2: 戻る操作でブラウザタブのタイトルを更新する` でコミットする |
+| M10-2 | 修正実装とテスト | M10-1 の結果に基づき、案 A（`webView.observe(\.title)` の KVO 監視）を実装する。診断ログをすべて削除する。新規テストを追加し、macOS の build / test が成功する。`M10-2: 戻る操作でブラウザタブのタイトルを更新する` でコミットする |
 | M10-3 | SPEC・回帰・手動確認 | SPEC を v0.34（該当節・F-23 関連・受け入れ条件を追加）に更新し、`docs/MEASURE-M10.md` を作成する。macOS の build / test、iOS のビルド、手動確認の依頼を行う。`M10-3: 戻る操作のタイトル更新の仕様と回帰確認` でコミットする |
 
 各段階の確認方法：
@@ -318,10 +336,10 @@ M10-1 の結果、仮説が片方だけと確定した場合は、対応する�
 
 ## 11. 決定事項（2026-12-16 承認済み）
 
-1. **原因の確定**：M10-1 の診断ログで、仮説 1・2 のどちらが支配的か、キャッシュ復元の種類を確定する。恒久修正は M10-2 まで行わない。
-2. **実装する案**：案 B（`pageshow` / `popstate` の再通知）を主軸に、案 A（`webView.observe(\.title)` の KVO 監視）を併用する。M10-1 の結果で片方に絞る場合は M10-2 開始前に報告する。
-3. **KVO 経由の空/nil タイトル**：空/nil は無視する（`updatePageTitleFromNavigation` と同じ扱い）を基本とする。M10-1 で空タイトルページの復元も確認し、必要なら復元時のクリア扱いを M10-2 開始前に報告する。
-4. **スクリプトのテスト用切り出し**：`titleObserverScript` は M10-2 でテスト可能な形（`TitleObserverScript.source` 等）に切り出す。
+1. **原因の確定**：M10-1 の診断ログで、BFCache 復元（`pageshow persisted=true`）で `titleMessage` が来ず、`didFinish` も来ないこと、復元後に KVO が正しいタイトルで発火していることを確定した（§1.4 / §4.3）。恒久修正は M10-2 まで行わない。
+2. **実装する案**：実測を踏まえ、案 A（`webView.observe(\.title)` の KVO 監視）のみを採用する。案 B（`pageshow` / `popstate` の再通知）は `pageshow` 時点でタイトルが空になる実測とちらつきのため採用しない（§5.7）。
+3. **KVO 経由の空/nil タイトル**：空/nil/空白は無視する（`updatePageTitleFromWebViewTitle(_:)` と同じ扱い）。復元先が元々空タイトルのページの場合は前のタイトルが残る既知の未対応ケースとして記録し、M10-2 ではタイミング依存のクリアを入れない（§5.5 / §5.7）。
+4. **スクリプトのテスト用切り出し**：`titleObserverScript` の切り出しは行わない。KVO の入口 `updatePageTitleFromWebViewTitle(_:)` を internal にし、実 WKWebView で `polyphonyTitle` を外して KVO 経由を確認するテストを追加する（§5.7）。
 5. **SPEC**：M10-3 で v0.34 に更新し、受け入れ条件は AC-55〜57 を追加する（内容は §7 の案を基本とする）。
 6. **iOS の確認範囲**：`PolyphonyIOS` のビルド成功を自動確認とし、iOS 実機での戻る操作はユーザー確認待ちとする。
 
