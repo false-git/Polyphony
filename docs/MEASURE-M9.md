@@ -25,7 +25,7 @@
 | 読み込み中の戻る操作 | 未確認（タイミングが合わず実施できなかった） |
 | 25ch.jp 以外のサイト | 未確認 |
 | iOS 実機での戻る操作 | 未確認（ビルド成功まで） |
-| 修正後の実ナビゲーションログの確認 | 未確認（テスト内のログ出力まで） |
+| 修正後の実ナビゲーションログ | 確認済み（2026-12-15）。`ignored url cancellation callback=committed host=25ch.jp` を確認し、-999 の fail は 0 件 |
 
 ## 2. 原因の実測
 
@@ -80,6 +80,27 @@ WebPageProxy::didFailLoadForFrame: isMainFrame=1, code=-999
 `NSURLErrorDomain` の -999 は `NSURLErrorCancelled` で、クライアント（WebKit）がナビゲーションを意図的に中断したことを示す。戻る操作では、WebKit が履歴項目の読み込みを開始したあと、「キャッシュから読み込む」経路に切り替わり、開始済みの読み込みを -999 で中断する。この中断はメインフレームの `didFail` として通知される。
 
 `WebViewModel.fail()` は `WebKitErrorDomain` 102 だけを無視し、-999 は失敗として扱っていた。そのため `errorMessage` に `error.localizedDescription` が入り、「操作を完了できませんでした。（NSURLErrorDomainエラー-999。）」が表示されていた。`didCommit` / `didFinish` では `errorMessage` をクリアしないため、エラー画面は次のナビゲーション開始まで残っていた。
+
+### 2.5 修正後の実ナビゲーションログ（2026-12-15）
+
+修正版ビルドで、25ch.jp のスレッドから戻る操作を行ったときのログを取得した。`type=2` は戻る操作。
+
+```text
+14:03:02.046 decide scheme=https host=25ch.jp frame=main type=2
+14:03:02.046 start host=25ch.jp
+14:03:02.055 ignored url cancellation callback=committed host=25ch.jp
+```
+
+- 修正前は、同じ並びの約 10ms 後に `fail ... code=-999` が出ていた。
+- このログ全体（81 行）で、`code=-999` の fail は **0 件**。
+- 実際の失敗（-1009 など）は fail として出ることを単体テストで確認済み（§4.2）。
+
+ログの取得には次を使う。
+
+```sh
+log show --style compact --last 10m --info --debug \
+  --predicate 'subsystem == "net.wizard-limit.polyphony" AND category == "navigation"'
+```
 
 ## 3. 実装
 
@@ -164,7 +185,7 @@ WebPageProxy::didFailLoadForFrame: isMainFrame=1, code=-999
 | 読み込み中に戻る操作をしてもエラー画面が出ない | 未確認（タイミングが合わず実施できなかった） | — |
 | 25ch.jp 以外のサイトの戻る操作 | 未確認 | — |
 | iOS 実機での戻る操作 | 未確認（ビルド成功まで） | — |
-| 修正後の実ナビゲーションで `ignored url cancellation callback=committed ...` が記録される | 未確認（テスト内のログ出力まで） | — |
+| 修正後の実ナビゲーションで `ignored url cancellation callback=committed ...` が記録される | 確認済み（2026-12-15、81 行のログで -999 の fail は 0 件） | ユーザー取得のログ（§2.5） |
 | 修正前にエラー画面の背後でページを操作できたか | 未確認 | — |
 
 ## 7. AC-52〜54 の状況
@@ -172,7 +193,7 @@ WebPageProxy::didFailLoadForFrame: isMainFrame=1, code=-999
 | AC | 状態 | 根拠・未確認の理由 |
 | --- | --- | --- |
 | AC-52（25ch.jp の戻るでエラー画面が出ない） | 確認済み（複数回） | 25ch.jp のスレッドから戻る操作と、戻る2回＋進むをユーザー確認済み（2026-12-15）。読み込み中の戻るは未確認 |
-| AC-53（キャンセルの抑止と実エラーの表示） | 一部確認済み | -999 の抑止、invalid.invalid のエラー表示、102 の回帰をユーザー確認済み（2026-12-15）。両コールバック・両フレームの扱いは単体テストとコードで確認し、189 件が成功。サブフレームでの実操作は未確認 |
+| AC-53（キャンセルの抑止と実エラーの表示） | 一部確認済み | -999 の抑止、invalid.invalid のエラー表示、102 の回帰をユーザー確認済み（2026-12-15）。修正版ビルドの実ナビゲーションで `ignored url cancellation callback=committed host=25ch.jp` が記録され、81 行のログに -999 の fail が無いことも確認した（2026-12-15）。両コールバック・両フレームの扱いは単体テストとコードで確認し、189 件が成功。サブフレームでの実操作は未確認 |
 | AC-54（iOS・共有ロジックの回帰） | 一部確認済み | iOS build 成功、既存テスト 179 件を含む 189 件が成功。iOS 実機、25ch.jp 以外のサイト、-999 が将来に実失敗として通知される変化は未確認 |
 
 ## 8. 残課題
@@ -181,7 +202,6 @@ WebPageProxy::didFailLoadForFrame: isMainFrame=1, code=-999
 - iOS 実機での戻る操作は未確認。macOS と `WebViewModel` を共有しているため同じ判定になる見込みだが、実機では確認していない。
 - 25ch.jp 以外のサイトで同じ -999 が起きるかは未確認。抑止はホスト名に依存しない。
 - 将来 WebKit が -999 を実際の失敗として通知するようになった場合、エラー画面が出ない可能性がある。失敗ログの `callback=` と `ignored ...` の debug ログで切り分けられるようにした。再発時は、まず `fail ... code=-999` が出ているか、`ignored url cancellation ...` だけかを見る。
-- 修正後の実ナビゲーションで `ignored url cancellation callback=committed ...` が記録されることは未確認。確認時は `log show --last 10m --info --debug --predicate 'subsystem == "net.wizard-limit.polyphony" AND category == "navigation"'` を使う。
 
 ## 9. 実行コマンド
 

@@ -330,6 +330,7 @@ private func fail(_ error: Error, url: URL?, callback: FailureCallback) {
 
 - 修正前：`[navigation] fail domain=NSURLErrorDomain code=-999 host=25ch.jp current=25ch.jp`（error）。
 - 修正後：同じ操作で `[navigation] ignored url cancellation callback=committed host=25ch.jp`（debug）になり、`fail ... code=-999` が出ない。
+  - 2026-12-15 の修正版ビルドで、25ch.jp の戻る操作（`decide ... type=2` → `start` → `ignored url cancellation callback=committed host=25ch.jp`）を確認した。81 行のログ全体で -999 の fail は 0 件（`docs/MEASURE-M9.md` §2.5）。
 - 実際の失敗では、従来どおり `fail callback=... domain=... code=-1003 ...` などが出る。
 - WebKit 側の `isCancellation = 1` と `didFailLoadForFrame` は変わってよい（WebKit の挙動は変えない）。
 
