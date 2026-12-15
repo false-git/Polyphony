@@ -3,7 +3,7 @@
 - 対象 SPEC：`docs/SPEC.md` v0.33（M10-3 で v0.34 に更新予定。詳細は未確定）
 - 前提：M9 完了（`main` = `88e1f77`）。macOS 27、Xcode 27、Swift 6 言語モード、XcodeGen
 - 作成日：2026-12-16
-- 状態：**承認済み・M10-1 診断中**（2026-12-16 承認。原因は有力仮説の段階。M10-1 の診断で確定させる）
+- 状態：**承認済み・M10-1 完了（原因確定）、M10-2 着手前**（2026-12-16 承認・診断実施）
 - 作業ブランチ：未作成（承認後に `main` から `m10` を作成予定）
 - 関連資料：`docs/MEASURE-M10.md`（M10-3 で作成予定）、`docs/PLAN-M9.md`、`docs/MEASURE-M9.md`
 
@@ -46,26 +46,43 @@ M9 の原因調査時の WebKit ログ（同 §2.2）では、戻る操作で `d
 - -999 の抑止（M9）は `fail()` の中でログを出して戻るだけで、`updatePageTitle` を呼ばない。`didCommit` / `didFinish` や WebKit の通知順序を変えていない。したがって **M9 の -999 抑止がタイトル不更新の原因ではない**（M9 以前から画面がエラー表示に覆われて見えなかった可能性はある）。
 - navigation ログにはタイトル値、`didFinish` の有無、`polyphonyTitle` の受信、`webView.title` の変化が記録されていない。**既存ログだけでは原因を確定できない。**
 
-### 1.4 有力仮説（未確定）
+### 1.4 原因（実測で確定、2026-12-16 06:50:04）
 
-1. **ページキャッシュ復元時に監視スクリプトが再通知しない**：戻る操作で WebKit がキャッシュ（BFCache を含む）からページを復元すると、`atDocumentEnd` のユーザースクリプトは再実行されず、`__polyphonyTitleObserverInstalled` も残る。既存の `MutationObserver` は残るが、復元直後に `document.title` を post する契機（`pageshow` 等）が無い。
-2. **遅れて確定した `WKWebView.title` を拾えない**：`didCommit` / `didFinish` の時点で `webView.title` がまだ前のページのタイトル（または nil）だと、`updatePageTitle` は同値で何もしないか、nil で何もしない。その後に `webView.title` が戻り先のタイトルへ変わっても、KVO 監視が無いため更新されない。
-3. 上記 1・2 は同時に成立し得る。1 は「スクリプトからの通知が来ない」、2 は「ネイティブ側の取りこぼし」で、どちらが支配的かは診断で切り分ける。
+診断ビルドで 25ch.jp の戻る操作（`decide ... type=2`）を記録した結果、次の順序だった（抜粋）。
 
-棄却（コードで確認）：
+```text
+06:50:04.735 decide scheme=https host=25ch.jp frame=main type=2
+06:50:04.743 start host=25ch.jp
+06:50:04.743 titleDiag event=didStartProvisional host=25ch.jp titlePresent=true titleLen=78 titleChanged=false pageTitlePresent=true pageTitleLen=78 sameAsPageTitle=true
+06:50:04.751 titleDiag event=didCommit host=25ch.jp titlePresent=true titleLen=0 titleChanged=true pageTitlePresent=true pageTitleLen=78 sameAsPageTitle=false
+06:50:04.751 titleDiag event=kvoTitle host=25ch.jp titlePresent=true titleLen=0 titleChanged=false pageTitlePresent=true pageTitleLen=78 sameAsPageTitle=false
+06:50:04.755 titleDiag event=pageshow host=25ch.jp persisted=true titlePresent=true titleLen=0 titleChanged=false pageTitlePresent=true pageTitleLen=78 sameAsPageTitle=false
+06:50:04.756 titleDiag event=kvoTitle host=25ch.jp titlePresent=true titleLen=22 titleChanged=true pageTitlePresent=true pageTitleLen=78 sameAsPageTitle=false
+06:50:04.757 ignored url cancellation callback=committed host=25ch.jp
+```
+
+参考：通常遷移では `didCommit` → `kvoTitle`（len=78）→ `titleMessage`（len=78）→ `pageTitleSet` → `pageshow`（`persisted=false`）→ `didFinish` の順で、`titleMessage` 経由で `pageTitle` が更新されていた。戻る操作の後には `didFinish` / `titleMessage` / `pageTitleSet` は記録されなかった。
+
+読み取れること（確定）：
+
+1. **ページキャッシュ（BFCache）復元で、タイトル監視スクリプトの再実行・`titleMessage` が来ない**：`pageshow` は `persisted=true` で発火したが、`titleMessage` は来ていない。仮説 1 を支持し、トリガーとして確定。
+2. **復元後に `WKWebView.title` の KVO が正しいタイトルで発火しているが、捨てられている**：`kvoTitle` が `titleLen=0` → `titleLen=22` と変化し、22 が戻り先のタイトルにあたる。本番コードは KVO を監視していないため、この値が `pageTitle` に反映されない。仮説 2 を支持し、欠落経路として確定。
+3. **`didFinish` が来ない**：-999 のキャンセル経路のため `didFinish` のフォールバックも動かない。`didCommit` 時点の `webView.title` は len=0（空）で、`updatePageTitleFromNavigation` は空を無視するため更新しない。
+4. **`pageshow` 時点で `webView.title` は空（len=0）**：`pageshow` で `document.title || ""` を無条件に再通知すると、一瞬「ブラウザ N」にクリアしてから KVO の len=22 で戻る可能性がある。
+
+確定した原因：**戻る操作で BFCache から復元されると監視スクリプトが再通知せず、`didFinish` も来ない。一方 WebKit は復元後に `webView.title` を正しい値へ更新して KVO を発火するが、`WebViewModel` が KVO を監視していないため、そのタイトルが `pageTitle` とタブに反映されない。**
+
+棄却：
 
 - **`onTitleChange` がブラウザタブに繋がっていない**：`ContentView` と `BrowserSessionStore` の接続、および既存テストで確認済み。棄却。
-- **-999 抑止で `didCommit` / `didFinish` が想定順序で来なくなった**：`fail()` はタイトルもナビゲーション順序も変えていない。棄却。
-- **25ch.jp 固有の分岐がアプリ側にある**：ホスト名による分岐は無い。原因自体は特定サイトに依存しない可能性が高いが、再現確認は 25ch.jp のみ。
+- **-999 抑止で `didCommit` / `didFinish` が想定順序で来なくなった**：`fail()` はタイトルもナビゲーション順序も変えていない。実測でも原因は KVO 未監視と BFCache 復元時の通知欠落。棄却。
+- **25ch.jp 固有の分岐がアプリ側にある**：ホスト名による分岐は無い。原因は BFCache 復元と `WKWebView.title` の更新タイミングに依存する一般的な機構で、特定サイト固有ではないと考える。ただし再現確認は 25ch.jp のみ。
 
 ### 1.5 未確定点
 
-- 戻る操作時に `didCommit` / `didFinish` がそれぞれ呼ばれるか、その時点の `webView.title` と `pageTitle` の値（診断ログで確認）。
-- `polyphonyTitle` の post が戻る操作で来るか、`MutationObserver` / `pageshow` がどう動くか。
-- `webView.title` の KVO が戻る操作で発火するか、いつ発火するか。
-- BFCache 復元か、BFCache を使わない通常のキャッシュ読み込みか（WebKit ログと診断ログで確認）。
-- 25ch.jp 以外の一般サイト、iOS 実機で同じ現象が起きるか。
-- タイトルが空のページへ戻った場合の期待表示（「ブラウザ N」に戻すか、前のタイトルを残すか）。SPEC §4.8 / F-23 は空なら「ブラウザ N」だが、復元経路での空タイトル通知の扱いは未確定。
+- 復元先が元々タイトル空のページだった場合、KVO が空のまま発火し `titleMessage` も来ないため、前のタイトルが残る可能性がある（実測は非空タイトルのページへの復元のみ。空タイトルページでの復元は未確認）。
+- 25ch.jp 以外の一般サイト、iOS 実機で同じ現象が起きるか（原因はサイト非依存の機構と考えるが実測は 25ch.jp の macOS のみ）。
+- 戻る操作後に WebKit が将来 `didFinish` や `titleMessage` を別の順序で通知するようになった場合の重複・順序（同値ガードで吸収できる見込みだが実測なし）。
 
 ## 2. ゴール
 
@@ -125,13 +142,17 @@ log show --style compact --last 10m --info --debug \
   --predicate 'subsystem == "net.wizard-limit.polyphony" AND category == "navigation"'
 ```
 
-### 4.3 M10-1 の記録結果（診断ビルド準備済み・ユーザー再現待ち）
+### 4.3 M10-1 の記録結果（2026-12-16 完了）
 
-2026-12-16：§4.2 の一時診断ログを追加し、macOS の診断ビルドを用意した（`titleDiag` 接頭辞、`navigation` カテゴリ、debug）。原因の記録はユーザーの再現ログ待ち。
+2026-12-16 06:50:04 のユーザー再現ログ（`navigation` カテゴリ、debug、`titleDiag` 接頭辞）で次を確認した。
 
-- 上記ログで、戻る操作時の `didStart` / `didCommit` / `didFinish` / `titleMessage` / `kvoTitle` / `pageshow` の有無と順序、各時点のタイトル有無・長さ・変化有無を記録する。
-- 25ch.jp と、可能なら一般サイト（別ホストの 2 ページ）でも同じ確認を行う。
-- 結果をこの節と `docs/MEASURE-M10.md` に記録し、§5 のどの案で修正するか確定する。コード変更を含めない（診断ログのみ）。コミットメッセージは `M10-1: 戻る操作のタイトル不更新の原因特定` を予定。
+- 戻る操作（`type=2`）は `pageshow` の `persisted=true`（BFCache 復元）で、`titleMessage` は来ない。
+- `didCommit` 時点の `webView.title` は len=0（空）。その後 `kvoTitle` が len=0 → len=22 と変化し、戻り先の正しいタイトルを保持している。本番コードは KVO を監視していないため、この値は捨てられていた。
+- `didFinish` / `titleMessage` / `pageTitleSet` は記録されず、`didCommit` の空タイトルは無視されるため `pageTitle` は前ページの len=78 のまま残った。
+- 通常遷移では `kvoTitle` → `titleMessage` → `pageTitleSet` → `pageshow(persisted=false)` → `didFinish` の順で、`titleMessage` 経由で更新されていた。
+- 詳細と確定原因は §1.4 に記録した。
+
+M10-1 の成果物は `docs/PLAN-M10.md` と一時診断ログ。診断ログは M10-2 で削除する。原因の確定を `M10-1: 戻る操作のタイトル不更新の原因特定` でコミットする。
 
 ## 5. 設計（修正方針の候補）
 
