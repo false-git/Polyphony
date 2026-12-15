@@ -61,6 +61,7 @@ final class WebViewModel: NSObject, ObservableObject {
     private var popups: [UUID: PopupWebSession] = [:]
     private var hasLoadedInitialPage = false
     private(set) var isEnterNewlineEnabled = true
+    private var titleObservation: NSKeyValueObservation?
 
     #if os(macOS)
     private let downloadsDirectory: URL
@@ -174,6 +175,19 @@ final class WebViewModel: NSObject, ObservableObject {
         )
         webView.navigationDelegate = self
         webView.uiDelegate = self
+
+        // 戻る・進むのページキャッシュ復元では titleMessage も didFinish も
+        // 来ないが、復元後に WebKit が webView.title を更新して KVO を発火する。
+        titleObservation = webView.observe(\.title, options: [.new]) { [weak self, weak webView] _, _ in
+            Task { @MainActor [weak self, weak webView] in
+                guard let self, let webView else { return }
+                self.updatePageTitleFromWebViewTitle(webView.title)
+            }
+        }
+    }
+
+    deinit {
+        titleObservation?.invalidate()
     }
 
     func loadInitialPageIfNeeded() {
@@ -347,10 +361,13 @@ final class WebViewModel: NSObject, ObservableObject {
         onTitleChange?(title)
     }
 
-    /// ナビゲーション完了時のフォールバック。WKWebView.title がまだ nil の間に
-    /// タイトル監視スクリプトが先に title を通知しても、その値を消さない。
-    private func updatePageTitleFromNavigation() {
-        guard let raw = webView.title else { return }
+    /// KVO とナビゲーション完了時のフォールバックから呼ぶ。
+    /// 遷移中は WKWebView.title が一時的に空になることがあり、その直後に正しい値で
+    /// KVO が発火する実測があるため、nil / 空白は無視する。タイトル監視スクリプトが
+    /// 先に title を通知しても、その値を空で消さない。
+    /// 単体テストからも呼べるよう internal にしている。
+    func updatePageTitleFromWebViewTitle(_ raw: String?) {
+        guard let raw else { return }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         updatePageTitle(trimmed)
@@ -632,7 +649,7 @@ extension WebViewModel: WKNavigationDelegate {
         refreshNavigationState()
         applyEnterNewlineSetting()
         updateCurrentURL(webView.url)
-        updatePageTitleFromNavigation()
+        updatePageTitleFromWebViewTitle(webView.title)
         onURLChange?(webView.url)
     }
 
@@ -641,7 +658,7 @@ extension WebViewModel: WKNavigationDelegate {
         refreshNavigationState()
         applyEnterNewlineSetting()
         updateCurrentURL(webView.url)
-        updatePageTitleFromNavigation()
+        updatePageTitleFromWebViewTitle(webView.title)
         onURLChange?(webView.url)
     }
 
