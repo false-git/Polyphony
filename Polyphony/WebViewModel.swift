@@ -30,6 +30,12 @@ enum WebViewMode: Equatable, Sendable {
     case browser
 }
 
+/// 失敗を通知したデリゲートの種類。ログの切り分けに使う。
+private enum NavigationFailureCallback: String {
+    case committed
+    case provisional
+}
+
 @MainActor
 final class WebViewModel: NSObject, ObservableObject {
     @Published private(set) var isLoading = false
@@ -482,22 +488,25 @@ final class WebViewModel: NSObject, ObservableObject {
     })();
     """
 
-    private func fail(_ error: Error, url: URL?) {
-        let nsError = error as NSError
-
-        // 自前のポリシー判定でキャンセルしたナビゲーション。外部リンクを
-        // ブラウザタブで開いただけでエラー画面を出さない。
-        if nsError.domain == "WebKitErrorDomain", nsError.code == 102 {
-            navigationLogger.debug("ignored policy cancellation host=\(url?.host ?? "-", privacy: .public)")
-            isLoading = false
+    private func fail(_ error: Error, url: URL?, callback: NavigationFailureCallback) {
+        // 自前のポリシー判定によるキャンセル（WebKitErrorDomain 102）と、
+        // 戻る・進むのキャッシュ読み込みなどで WebKit が中断したナビゲーション
+        // （NSURLErrorDomain -999）。どちらも失敗ではないため、エラー画面を出さない。
+        if let cancellation = NavigationErrorPolicy.cancellation(for: error) {
+            navigationLogger.debug(
+                "ignored \(cancellation.rawValue, privacy: .public) callback=\(callback.rawValue, privacy: .public) host=\(url?.host ?? "-", privacy: .public)"
+            )
+            // 別のナビゲーションが進行中なら、その読み込み状態を保つ。
+            isLoading = webView.isLoading
             refreshNavigationState()
             return
         }
 
+        let nsError = error as NSError
         let failingURL = nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL
         let failingHost = failingURL?.host ?? "-"
         navigationLogger.error(
-            "fail domain=\(nsError.domain, privacy: .public) code=\(nsError.code) host=\(failingHost, privacy: .public) current=\(url?.host ?? "-", privacy: .public)"
+            "fail callback=\(callback.rawValue, privacy: .public) domain=\(nsError.domain, privacy: .public) code=\(nsError.code) host=\(failingHost, privacy: .public) current=\(url?.host ?? "-", privacy: .public)"
         )
 
         isLoading = false
@@ -637,7 +646,7 @@ extension WebViewModel: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        fail(error, url: webView.url)
+        fail(error, url: webView.url, callback: .committed)
     }
 
     func webView(
@@ -645,7 +654,7 @@ extension WebViewModel: WKNavigationDelegate {
         didFailProvisionalNavigation navigation: WKNavigation!,
         withError error: Error
     ) {
-        fail(error, url: webView.url)
+        fail(error, url: webView.url, callback: .provisional)
     }
 }
 
