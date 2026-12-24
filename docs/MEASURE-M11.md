@@ -1,8 +1,8 @@
 # M11 実測メモ：Polyphony
 
 - 計測日：2026-12-24
-- 対象：`m11` ブランチ（M11-1〜M11-2 完了時点）
-- 環境：macOS 27.2.1（arm64）、Xcode 27.3（27C47）、Swift 6.4.4 / SwiftUI + WKWebView。iOS は `generic/platform=iOS` のビルドのみ。個人パス・ホスト名・共有名は書かない
+- 対象：`m11` ブランチ（M11-1〜M11-3 完了時点）
+- 環境：macOS 27.2.1（arm64）、Xcode 27.3（27C47）、Swift 6.4.4 / SwiftUI + WKWebView。iOS は `generic/platform=iOS` のビルドに加え、iPhone 実機の手動確認をユーザーが実施（§6）。個人パス・ホスト名・共有名は書かない
 - ビルド・テスト：
   - macOS: `xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -configuration Debug -derivedDataPath .build build` → `xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -destination 'platform=macOS' -derivedDataPath .build test`
   - iOS: `xcodebuild -project Polyphony.xcodeproj -scheme PolyphonyIOS -destination "generic/platform=iOS" -derivedDataPath .build/ios CODE_SIGNING_ALLOWED=NO build`
@@ -21,8 +21,8 @@
 | macOS の通話ボタン | OS のマイク権限ダイアログが表示され、許可後に通話できることをユーザー確認済み（2026-12-24） |
 | macOS の拒否時・設定変更後の再試行 | 未確認 |
 | macOS のブラウザタブ非影響 | 未確認 |
-| ダイアログの用途説明文言 | 未確認（ダイアログ表示自体は確認済み） |
-| iPhone 実機での権限ダイアログ・通話 | 未確認（署名済みビルドが必要） |
+| ダイアログの用途説明文言 | 未確認（macOS・iPhone とも。ダイアログ表示自体は確認済み） |
+| iPhone 実機での権限ダイアログ・通話 | Muse アカウントタブで権限ダイアログが表示され、許可後に通話できることをユーザー確認済み（2026-12-24） |
 | ポップアップ・ファイル選択・HTML ダウンロード・タイトル更新・Enter 改行の非影響 | 未確認 |
 
 ## 2. 調査で確認した事実と切り分け
@@ -41,7 +41,7 @@ macOS 版・iPhone 版とも、Muse タブで通話ボタンを押すと「音�
 ### 2.3 切り分けの状況
 
 - 修正前に、実機で WebKit が `requestMediaCapturePermissionFor` を呼んだか、どのオリジンからの要求かをログで記録していない。そのため「Info.plist の不足」と「delegate 未実装」のどちらが単独で失敗を起こしていたかは分離していない。
-- 両方を追加した M11-1 のビルドで、macOS では権限ダイアログ表示→許可→通話成功を確認した。
+- 両方を追加した M11-1 のビルドで、macOS と iPhone 実機の Muse アカウントタブでは権限ダイアログ表示→許可→通話成功をユーザー確認済み（2026-12-24）。
 - `media` カテゴリのログは追加したが、実機でのログ値（surface・要求種別・判定・理由・要求元ホスト）は取得していない。
 - `.prompt` を返す実装で macOS は動作した。`.grant` への切り替えは行っていない。
 
@@ -89,7 +89,7 @@ macOS 版・iPhone 版とも、Muse タブで通話ボタンを押すと「音�
 
 ### 4.3 単体テストで確認していないこと
 
-- `WKFrameInfo` を直接生成できないため、delegate メソッドが実際に `decisionHandler` を 1 回だけ呼ぶことは単体テストでは確認していない。実装をコードレビューし、macOS の実機確認で動作を確認した。
+- `WKFrameInfo` を直接生成できないため、delegate メソッドが実際に `decisionHandler` を 1 回だけ呼ぶことは単体テストでは確認していない。実装をコードレビューし、macOS と iPhone 実機の確認（許可ダイアログ表示→許可→通話成功）で動作を確認した。
 - TCC ダイアログの表示や許可・拒否の状態遷移は自動テストしていない。
 
 ## 5. 自動確認
@@ -140,9 +140,10 @@ iOS（`.build/ios/Build/Products/Debug-iphoneos/Polyphony.app/Info.plist`）：
 | macOS のシステム設定で許可に変えたあと再試行できる | 未確認 | — |
 | macOS のブラウザタブでマイクが許可されない | 未確認 | — |
 | macOS のポップアップ・ファイル選択・HTML ダウンロード・タイトル更新・Enter 改行の非影響 | 未確認 | — |
-| iPhone 実機の Muse アカウントタブで権限ダイアログが表示される | 未確認（署名済みビルドが必要） | — |
-| iPhone 実機で許可後に通話できる | 未確認（署名済みビルドが必要） | — |
-| iPhone 実機で拒否時のエラー表示・クラッシュなし・設定変更後の再試行 | 未確認（署名済みビルドが必要） | — |
+| iPhone 実機の Muse アカウントタブで権限ダイアログが表示される | 確認済み | ユーザー（2026-12-24） |
+| iPhone 実機で許可後に通話できる | 確認済み | ユーザー（2026-12-24） |
+| iPhone 実機のダイアログに用途説明が表示される | 未確認（ダイアログ表示自体は確認済み） | — |
+| iPhone 実機で拒否時のエラー表示・クラッシュなし・設定変更後の再試行 | 未確認 | — |
 | 実機での要求元オリジンと `media` ログ値 | 未確認 | — |
 
 ## 7. AC-58〜60 の状況
@@ -150,15 +151,15 @@ iOS（`.build/ios/Build/Products/Debug-iphoneos/Polyphony.app/Info.plist`）：
 | AC | 状態 | 根拠・未確認の理由 |
 | --- | --- | --- |
 | AC-58（macOS の権限ダイアログと通話） | 一部確認済み | 通話ボタンで OS のダイアログが表示され、許可後に通話できることをユーザー確認済み（2026-12-24）。拒否時・設定変更後の再試行・ダイアログの用途説明文言は未確認 |
-| AC-59（iPhone 実機） | 未確認 | iOS のビルドは成功したが、iPhone 実機での確認は未実施（署名済みビルドが必要） |
+| AC-59（iPhone 実機） | 一部確認済み | iPhone 実機の Muse アカウントタブで権限ダイアログが表示され、許可後に通話できることをユーザー確認済み（2026-12-24）。拒否時のエラー表示・クラッシュなし・設定変更後の再試行・ダイアログの用途説明文言は未確認 |
 | AC-60（範囲と回帰） | 一部確認済み | 生成 Info.plist の両方のキーを `plutil` で確認。`MediaCapturePolicyTests` 7 件を含む 200 件が成功し、macOS build / test・iOS build が成功。実機での拒否時の挙動とブラウザタブ・ポップアップ・第三者 iframe の非影響は未確認 |
 
 ## 8. 残課題
 
-- iPhone 実機での確認は未実施。Mac の開発ビルドは `CODE_SIGNING_ALLOWED=NO` のため、実機インストールには署名済みビルドが必要。権限ダイアログ、許可後の通話、拒否・再試行を確認する。
+- iPhone 実機は Muse アカウントタブで権限ダイアログ表示→許可→通話成功までをユーザー確認済み（2026-12-24）。拒否時のエラー表示・クラッシュなし、設定変更後の再試行、ダイアログの用途説明文言は未確認。
 - macOS でも拒否時の挙動、設定変更後の再試行、ブラウザタブ非影響、ダイアログの用途説明文言、既存機能の非影響は未確認。
 - `media` カテゴリのログは追加したが、実機での出力は確認していない。Muse の要求元オリジンが `muse.ai` 系以外だった場合は、実測ログを根拠に許可対象を検討する（無条件に広げない）。
-- `.prompt` は macOS で動作を確認した。iPhone 実機で `.prompt` の挙動に問題がある場合のみ、許可対象オリジンに限り `.grant` への切り替えを検討する（OS の TCC ダイアログは残る）。
+- `.prompt` は macOS と iPhone 実機の Muse アカウントタブで、許可ダイアログ表示→許可→通話成功までをユーザー確認済み（2026-12-24）。拒否時の挙動は未確認。`.prompt` で問題がある場合のみ、許可対象オリジンに限り `.grant` への切り替えを検討する（OS の TCC ダイアログは残る）。
 - `requestMediaCapturePermissionFor` の `decisionHandler` 呼び出し回数と TCC の状態遷移は自動テストしていない。変更を加える場合はコードレビューと実機確認で補う。
 
 ## 9. 実行コマンド
