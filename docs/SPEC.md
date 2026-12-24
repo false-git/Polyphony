@@ -1,8 +1,8 @@
 # Polyphony 仕様書（SPEC）
 
 - 作成日：2026-11-30
-- 更新：2026-12-16 v0.34（ブラウザタブの戻る・進むのタイトル更新）
-- 状態：**M10 実装完了**（25ch.jp の戻る操作でタブバーのタイトルが戻り先になること（約 10 回）、戻る→進む→戻るの繰り返しでの追随、25ch.jp 以外の一般サイトでの戻る、再読み込み・通常のリンク遷移での title 更新をユーザー確認済み（2026-12-16）。復元先が元々タイトル空のページへ戻るケースと iOS 実機は未確認。結果は `docs/MEASURE-M10.md` に記録）
+- 更新：2026-12-24 v0.35（Muse の音声通話のマイク権限）
+- 状態：**M11 実装完了**（macOS の Muse アカウントタブで通話ボタンを押すと OS のマイク権限ダイアログが表示され、許可後に通話できることをユーザー確認済み（2026-12-24）。拒否時・設定変更後の再試行・ブラウザタブ非影響と iPhone 実機は未確認。結果は `docs/MEASURE-M11.md` に記録）
 - 概要：Muse（muse.ai）の複数アカウントを、1つの macOS アプリ内で**分離して**使い分ける。同じウィンドウに通常のブラウザタブも置ける。複数ブラウザのプロファイル切替の代替。
 
 ---
@@ -137,6 +137,7 @@ M7 時点では扱わない。
 | F-28 | スクロール巻き戻し抑止 | macOS の Muse アカウントタブで、タイムライン `#hatch-chat-scroll` に限り `overflow-anchor: none` を注入し、仮想リストの行入れ替えによる scroll anchoring の巻き戻しを抑止する。ブラウザタブ・ポップアップ・iOS には適用しない（§4.15） | 必須 |
 | F-29 | キャンセルされたナビゲーションのエラー非表示 | `WebKitErrorDomain` 102 と `NSURLErrorDomain` -999（戻る・進むのキャッシュ読み込み等）を、メインフレーム・サブフレーム、`didFail` / `didFailProvisionalNavigation` の別を問わずキャンセルとして扱い、エラー画面を出さない。実際の失敗は従来どおり表示する（§4.7 / §5.4） | 必須 |
 | F-30 | ページキャッシュ復元後のタイトル更新 | ブラウザタブで戻る・進むのページキャッシュ復元後に `WKWebView.title` の KVO 監視でタブの表示名を更新する。KVO 経由の空・nil・空白のみのタイトルは無視する（§4.8） | 必須 |
+| F-31 | Muse の音声通話マイク権限 | Muse の音声通話で、Muse アカウントタブと Muse アカウントのポップアップの `https` の `muse.ai` 系オリジンからの音声要求に限り、OS のマイク権限ダイアログで許可する。カメラ・ブラウザタブ・他ホスト・第三者 iframe は拒否する（§4.16） | 必須 |
 
 ### 4.2 アカウント分離方式
 
@@ -395,6 +396,20 @@ M7 時点では扱わない。
 - 既存のスクロール、メッセージ入力（Enter 改行・Ctrl+Enter 送信）、添付、Markdown コピー、ダウンロード、タブ切替の挙動は変えない。
 - Muse の DOM 変更でセレクタが一致しなくなった場合は、この抑止が効かなくなり症状が再発する。その場合は `docs/MEASURE-M8.md` の再発確認手順に従い、セレクタを見直す。
 
+### 4.16 Muse の音声通話のマイク権限
+
+- 対象は macOS / iOS の Muse アカウントタブと Muse アカウントのポップアップ。ブラウザタブは対象外とし、マイクを許可しない。
+- Muse の音声通話は `getUserMedia({audio:true})` を使う。Polyphony は macOS / iOS の両ターゲットの Info.plist に、用途説明 `NSMicrophoneUsageDescription`（「Muse の音声通話でマイクを使用します。」）を含める。`project.yml` の `INFOPLIST_KEY_NSMicrophoneUsageDescription` で生成し、手書きの Info.plist は置かない。
+- `WKUIDelegate` の `webView(_:requestMediaCapturePermissionFor:initiatedByFrame:type:decisionHandler:)` を `WebViewModel` と `PopupWebSession` に実装する。`decisionHandler` はメインアクターから必ず 1 回だけ呼ぶ。
+- 許可判定は共有の `MediaCapturePolicy` で行う。
+  - 許可する条件：画面が Muse アカウントタブ（`account`）または Muse アカウントのポップアップ（`popup`）、要求種別がマイク（音声）のみ、要求元フレームのオリジンが `https` かつ `muse.ai` またはそのサブドメイン（`muse.ai` 完全一致、または `.muse.ai` で終わるホスト）。許可対象の要求には `.prompt` を返す。`.prompt` で実機の挙動に問題がある場合は、許可対象のオリジンに限り `.grant` に切り替えてよい（その場合も OS の TCC ダイアログは残る）。
+  - 拒否する条件：ブラウザタブ（`browser`）、カメラまたはカメラ＋マイク、`https` 以外のスキーム、`muse.ai` 系以外のホスト、オリジンが取得できない場合。拒否時は `.deny` を返す。判定はトップページの URL ではなく、要求元フレームのオリジン（`WKSecurityOrigin`）で行い、Muse ページ内の第三者 iframe からの要求も拒否する。
+- 許可対象でも、最終的な OS のマイク権限（TCC）は OS のダイアログでユーザーが決定する。Polyphony は TCC や許可状態を回避・保存・自動許可しない。
+- 権限を拒否された場合はアプリをクラッシュさせず、Muse 側のエラー表示にとどめる。OS の設定で許可に変えたあとの再試行は OS の権限仕様に従う。
+- 判定結果は `media` カテゴリのログに記録する（§6.2）。URL 全体、クエリ・フラグメント、Cookie、認証情報、ページ内容、音声データは記録しない。
+- 既存のファイル選択、ポップアップ、ナビゲーション、ダウンロード、タイトル更新、入力スクリプトの挙動は変えない。
+- 確認状況：macOS は Muse アカウントタブの通話ボタンで OS のマイク権限ダイアログが表示され、許可後に通話できることをユーザー確認済み（2026-12-24）。拒否時・設定変更後の再試行・ブラウザタブ非影響は未確認。iPhone 実機は未確認（署名済みビルドが必要）。
+
 ## 5. 画面・操作
 
 ### 5.1 メインウィンドウ
@@ -498,6 +513,7 @@ M7 時点では扱わない。
 - WebView の表示内容（Muse の画面）をスクリーンショットとして保存する機能は持たない。
 - ポップアップは open / close（理由）/ ブロックしたスキームを、ホスト名・深さまで記録する。URL 全体、クエリ・フラグメント、Cookie、認証情報、ページ内容は記録しない。
 - macOS のファイル選択は、open / complete / cancel / fail / busy と、件数・種別（ファイル／ディレクトリ）、複数選択・ディレクトリ要求の有無、失敗理由だけを記録する。ファイル名、パス、拡張子、URL、内容、Cookie、認証情報は記録しない。iOS は WebKit 既定のため Polyphony のファイル選択ログは出さない。
+- マイク権限の判定は `media` カテゴリに、対象（`account` / `browser` / `popup`）、要求種別（`microphone` / `camera` / `cameraAndMicrophone` / `unsupported`）、判定（`allow` / `deny`）、理由（`allowed` / `unsupported_surface` / `unsupported_type` / `missing_origin` / `non_https_origin` / `not_muse_origin`）、要求元ホストだけを記録する。URL 全体、クエリ・フラグメント、Cookie、認証情報、ページ内容、音声データは記録しない。
 
 ## 7. データ
 
@@ -567,6 +583,7 @@ M7 時点では扱わない。
 | 復元 | ブラウザタブの一覧と各最終 URL が再起動後に復元される | ストアの単体テスト。GUI の再起動確認はユーザー確認待ち |
 | 表示 | ブラウザタブの表示名が、戻る・進むのページキャッシュ復元後も戻り先の title になる | ユーザー確認（2026-12-16、25ch.jp・25ch.jp 以外の一般サイト・戻る/進むの繰り返し）。復元先が元々タイトル空のケースと iOS 実機は未確認。単体テストは `WebViewModelTitleTests` |
 | 性能 | ブラウザタブは非アクティブも保持する | 件数上限なし。メモリは記録のみ |
+| セキュリティ | マイク権限は Muse の音声通話に必要な範囲に限定する | Muse アカウントタブと Muse アカウントのポップアップの `https` の `muse.ai` 系オリジンからの音声要求だけを許可し、カメラ・ブラウザタブ・他ホスト・第三者 iframe は拒否する。`MediaCapturePolicyTests` と生成 Info.plist の確認。macOS は許可→通話成功をユーザー確認済み（2026-12-24）。拒否・設定変更後の再試行・ブラウザタブ非影響と iPhone 実機は未確認（AC-58〜AC-60） |
 | セキュリティ | 認証情報の保存・エクスポート機能を持たない | 機能一覧で確認 |
 | セキュリティ | アカウント削除後、対象データが残らない | 削除フローは実装済み。実アカウントの削除は未実施のため実機確認は未確認（M2-3） |
 | 互換性 | macOS 27 以降で動作する | 開発・利用環境の macOS 27 で確認（実機確認はユーザー確認待ち） |
@@ -672,6 +689,9 @@ M7 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M7.md
 55. **AC-55** macOS のブラウザタブで、25ch.jp のページ A → ページ B → 戻るを行ったとき、タブバーのタイトルがページ A の title になることをユーザーが確認した（2026-12-16、約 10 回）。戻る → 進む → 戻るの繰り返しでもタイトルが追随することを同日に確認した。25ch.jp 以外の一般サイトでも、戻る操作でタイトルが戻り先へ変わることを確認した。更新は `WKWebView.title` の KVO 監視による（F-30 / §4.8）。
 56. **AC-56** 再読み込みと通常のリンク遷移で、ブラウザタブのタイトルが従来どおり更新されることをユーザーが確認した（2026-12-16）。KVO 経由の空・nil・空白のみのタイトルは無視し、遷移中の一時的な空で既存の表示名を消さない。`pageshow` / `popstate` による再通知は採用しない。既存 189 件と新規 4 件の計 193 件の単体テストが成功した。復元先が元々タイトル空のページでは前の表示名が残る（未確認・既知の未対応、§4.8）。
 57. **AC-57** iOS のビルドが成功し、macOS と共有する `WebViewModel` の変更で、ポップアップ・ダウンロード・タブ復元を含む既存の挙動が変わらない。iOS 実機での戻る操作は未確認。
+58. **AC-58** macOS の Muse アカウントタブで通話ボタンを押すと、OS のマイク権限ダイアログが表示され、許可後に通話できることをユーザーが確認した（2026-12-24）。拒否時にクラッシュせず Muse のエラー表示にとどまること、システム設定で許可に変えたあとの再試行、ダイアログに表示された用途説明の文言は未確認。更新は `NSMicrophoneUsageDescription` と `WKUIDelegate` の `requestMediaCapturePermissionFor` による（F-31 / §4.16）。
+59. **AC-59** iPhone 実機の Muse アカウントタブで、通話ボタンによるマイク権限ダイアログ、許可後の通話、拒否時のエラー表示・クラッシュなし、設定変更後の再試行が動く。iOS のビルドは成功したが、iPhone 実機確認は未確認（署名済みビルドが必要）。
+60. **AC-60** 生成された macOS / iOS の Info.plist に `NSMicrophoneUsageDescription`（「Muse の音声通話でマイクを使用します。」）が含まれることを `plutil` で確認した。マイク許可は Muse アカウントタブと Muse アカウントのポップアップの `https` の `muse.ai` 系オリジンからの音声要求に限られ、カメラ・ブラウザタブ・他ホスト・第三者 iframe は拒否されることを `MediaCapturePolicyTests` で確認した。既存 193 件と新規 7 件の計 200 件の単体テスト、macOS build / test、iOS build が成功した。実機での拒否時の挙動、ブラウザタブ・ポップアップ・第三者 iframe の非影響は未確認。
 
 ## 11. 決定事項と未決事項
 
@@ -721,6 +741,7 @@ M7 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M7.md
 | メール項目 | 表示用の任意入力。サイトから取得しない | 秘密情報を増やさず、識別を助ける |
 | macOS のファイル選択 | `NSOpenPanel` を親ウィンドウのシートで表示。アプリ全体で 1 パネル、再入は `nil`。`accept` フィルタは行わない | ユーザー決定（2026-12-12）。Muse の添付ボタン無反応への対応（M7） |
 | iOS のファイル選択 | WebKit 既定のファイル選択を使い、独自の `runOpenPanelWith` は実装しない | ユーザー確認（2026-12-12）。既定動作を上書きして壊さないため |
+| Muse の音声通話のマイク権限 | macOS / iOS の Muse アカウントタブと Muse アカウントのポップアップに限り、`https` の `muse.ai` 系オリジンからの音声要求だけを許可する。カメラ・ブラウザタブ・他ホスト・第三者 iframe は拒否する。許可対象は `.prompt`、それ以外は `.deny`。両ターゲットの Info.plist に `NSMicrophoneUsageDescription` を含め、判定と `media` ログを `MediaCapturePolicy` に置く | ユーザー承認（2026-12-24）。Muse の `getUserMedia({audio:true})` の失敗への対応（M11）。macOS は許可→通話成功をユーザー確認済み、iPhone 実機は未確認 |
 | 参照実装 | 見ない（クリーンルーム） | 指定された制約。設計は Apple 公開 API と一般知識のみ |
 
 ### 11.2 未決事項
@@ -771,6 +792,7 @@ M7 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M7.md
   - アカウントタブのポップアップは `IOSPopupPresenter` と `PopupViewController` でページシート表示する。アクティブなシーンの最上位からモーダルを出し、既存ポップアップがあればその上にネストする。ナビゲーションバーに title・ホスト・「閉じる」を置き、スワイプでも閉じられる（§4.13）。
   - ポップアップはバックグラウンド移行では維持し、シーン破棄・切断時に閉じる。
   - ファイル選択は WebKit 既定の動作を使う。Polyphony は iOS に `runOpenPanelWith` を実装しない。WebKit 既定のファイル選択を上書きして現在の添付操作を壊さないため、アカウントタブ・ブラウザタブ・ポップアップのいずれも変更しない（§4.14）。
+  - マイク権限は macOS と共通の `MediaCapturePolicy`、`WebViewModel` / `PopupWebSession` の `requestMediaCapturePermissionFor`、両ターゲットの `NSMicrophoneUsageDescription` で扱う（§4.16）。iPhone 実機での権限ダイアログと通話は未確認（署名済みビルドが必要、ユーザー確認待ち）。
 - アイコン: 既存の AppIcon を元に iOS 用 AppIcon セットを生成し、1024 marketing アイコンを含める。
 - ビルド確認:
   - macOS: `xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -destination 'platform=macOS' -derivedDataPath .build test`
@@ -816,3 +838,4 @@ M7 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M7.md
 | 2026-12-14 | v0.32 | macOS の Muse アカウントタブで、タイムライン `#hatch-chat-scroll` に限り `overflow-anchor: none` を注入し、仮想リストの行入れ替えによる scroll anchoring の巻き戻しを抑止する。`*` と `!important` は使わず、要素が無ければ何もしない。ブラウザタブ・ポップアップ・iOS には適用しない。F-28 と AC-51 を追加（§4.15） | Muse チャットのスクロールが上へ戻る問題の修正（M8） |
 | 2026-12-15 | v0.33 | 戻る・進むで WebKit がキャッシュから読み込む際に通知される `NSURLErrorDomain` -999（`NSURLErrorCancelled`）を、`WebKitErrorDomain` 102 と同じキャンセル判定（ドメインとコードの両方）で扱い、エラー画面を出さない。メインフレーム・サブフレーム、`didFail` / `didFailProvisionalNavigation` の両方に適用する。実際の失敗（-1001 / -1003 / -1004 / -1009 など）は従来どおり表示する。F-29 と AC-52〜AC-54 を追加（§4.7 / §5.4） | 25ch.jp の戻る操作で -999 のエラー画面が出る問題の修正（M9） |
 | 2026-12-16 | v0.34 | ブラウザタブで戻る・進むのページキャッシュ復元後に、`WKWebView.title` の KVO 監視でタブの表示名を更新する。KVO 経由の空・nil・空白のみのタイトルは無視し、復元先が元々タイトル空のページでは前の表示名が残る既知の未対応を明記。`pageshow` / `popstate` による再通知は採用しない（復元時の `pageshow` で `document.title` が空のため）。F-30 と AC-55〜AC-57 を追加（§4.8 / §9） | 25ch.jp の戻る操作でブラウザタブのタイトルが更新されない問題の修正（M10） |
+| 2026-12-24 | v0.35 | Muse の音声通話で `getUserMedia({audio:true})` を許可するため、macOS / iOS の Info.plist に `NSMicrophoneUsageDescription` を追加し、`WKUIDelegate` の `requestMediaCapturePermissionFor` で Muse アカウントタブと Muse アカウントのポップアップの `https` の `muse.ai` 系オリジンからの音声要求だけを許可する。カメラ・ブラウザタブ・他ホスト・第三者 iframe は拒否し、判定は `MediaCapturePolicy`、`media` カテゴリの最小ログを追加。F-31 と AC-58〜AC-60 を追加（§4.16 / §6.2 / §9） | Muse の音声通話ボタンでマイク権限が得られない問題の修正（M11） |
