@@ -787,6 +787,30 @@ extension WebViewModel: WKScriptMessageHandler {
 }
 
 extension WebViewModel: WKUIDelegate {
+    func webView(
+        _ webView: WKWebView,
+        requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+        initiatedByFrame frame: WKFrameInfo,
+        type: WKMediaCaptureType,
+        decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void
+    ) {
+        let surface: MediaCaptureSurface = mode == .museAccount ? .account : .browser
+        let kind = MediaCaptureKind(type)
+        let outcome = MediaCapturePolicy.evaluate(
+            surface: surface,
+            originProtocol: origin.protocol,
+            originHost: origin.host,
+            kind: kind
+        )
+        MediaCapturePolicy.log(
+            surface: surface,
+            originHost: origin.host,
+            kind: kind,
+            outcome: outcome
+        )
+        decisionHandler(outcome.permissionDecision)
+    }
+
     #if os(macOS)
     func webView(
         _ webView: WKWebView,
