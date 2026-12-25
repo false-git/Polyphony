@@ -9,7 +9,7 @@ Polyphony is an unofficial tool by an individual, not affiliated with or endorse
 - macOS 27 以降
 - Swift 6 / SwiftUI + WKWebView
 - Bundle ID: `net.wizard-limit.polyphony`
-- 配布・署名・公証は行わないローカル利用前提
+- 配布・Developer ID 署名・公証は行わないローカル利用前提（ローカルリリースは ad-hoc 署名）
 - ライセンス: ISC License（`LICENSE` を参照）
 - 旧版とは Bundle ID が異なるため、旧アプリのログイン・設定は引き継がれません
 
@@ -52,14 +52,16 @@ xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -destination 'platform
 `release.sh` は次の処理を行います。
 
 1. `xcodegen generate`
-2. Release を Universal 2（arm64 + x86_64）でビルド
+2. Release を Universal 2（arm64 + x86_64）でビルド（`project.yml` の `CODE_SIGN_IDENTITY: "-"` による ad-hoc 署名）
 3. `AppIcon.icns` の同梱と両アーキテクチャを確認
-4. `INSTALL_DIR`（既定 `/Applications`）へ配置
-5. 既存の `Polyphony.app` がある場合は退避してから置換
-6. 失敗時は新しい配置を削除し、退避したアプリを戻す
-7. `.build/release` を終了時に削除
+4. ビルド成果物の署名を検証（Identifier、Info.plist 封入、Sealed Resources、CDHash、ad-hoc 署名、linker-signed のみでないこと）
+5. `INSTALL_DIR`（既定 `/Applications`）へ配置
+6. 既存の `Polyphony.app` がある場合は退避してから置換
+7. 配置後の署名を再検証
+8. 失敗時は新しい配置を削除し、退避したアプリを戻す
+9. `.build/release` を終了時に削除
 
-署名は行いません（Developer ID・公証なし）。ビルドされた実行ファイルにはリンカの adhoc マークが付く場合がありますが、バンドル署名はありません。
+署名は ad-hoc 署名（`codesign` の `-`）のみ行います。Developer ID 署名・公証・Hardened Runtime・App Sandbox・entitlements は行いません。署名が確認できない場合や不整合がある場合、`release.sh` は配置を完了させずに失敗します。
 
 ```sh
 # 既定の /Applications へ

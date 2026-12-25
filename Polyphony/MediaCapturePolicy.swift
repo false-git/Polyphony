@@ -127,12 +127,12 @@ enum MediaCapturePolicy {
 }
 
 extension MediaCaptureOutcome {
-    /// 許可対象の要求は WebKit の確認に委ね、それ以外は明示的に拒否する。
+    /// 許可対象の要求は WebKit の確認ダイアログを経ずに許可し、それ以外は明示的に拒否する。
     /// 最終的な OS のマイク権限（TCC）は OS のダイアログでユーザーが決める。
     var permissionDecision: WKPermissionDecision {
         switch self {
         case .allowed:
-            return .prompt
+            return .grant
         case .denied:
             return .deny
         }

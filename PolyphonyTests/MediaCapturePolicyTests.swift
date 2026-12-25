@@ -58,11 +58,20 @@ final class MediaCapturePolicyTests: XCTestCase {
         XCTAssertEqual(evaluate(originProtocol: "about"), .denied(.nonHTTPSOrigin))
     }
 
-    func testAllowedRequestsMapToPromptAndDeniedRequestsMapToDeny() {
-        XCTAssertEqual(MediaCaptureOutcome.allowed.permissionDecision, .prompt)
-        XCTAssertEqual(
-            MediaCaptureOutcome.denied(.notMuseOrigin).permissionDecision,
-            .deny
-        )
+    func testAllowedRequestsMapToGrantAndDeniedRequestsMapToDeny() {
+        XCTAssertEqual(MediaCaptureOutcome.allowed.permissionDecision, .grant)
+        let denyReasons: [MediaCaptureDenyReason] = [
+            .unsupportedSurface,
+            .unsupportedType,
+            .missingOrigin,
+            .nonHTTPSOrigin,
+            .notMuseOrigin
+        ]
+        for reason in denyReasons {
+            XCTAssertEqual(
+                MediaCaptureOutcome.denied(reason).permissionDecision,
+                .deny
+            )
+        }
     }
 }

@@ -1,8 +1,8 @@
 # Polyphony 仕様書（SPEC）
 
 - 作成日：2026-11-30
-- 更新：2026-12-24 v0.36（M11: iPhone 実機の通話確認結果を反映）
-- 状態：**M11 実装完了**（macOS と iPhone 実機の Muse アカウントタブで、通話ボタンにより OS のマイク権限ダイアログが表示され、許可後に通話できることをユーザー確認済み（2026-12-24）。拒否時・設定変更後の再試行・ダイアログの用途説明文言・ブラウザタブ非影響は未確認。結果は `docs/MEASURE-M11.md` に記録）
+- 更新：2026-12-25 v0.39（M12-3: `/Applications` の署名修正後 Release 版で実機確認結果を反映）
+- 状態：**M12 完了**（M12-1 / M12-2 の `.grant` 化と実機確認に続き、M12-3 で `release.sh` が Release を正しく ad-hoc 署名し、ビルド後・配置後に署名検証するよう更新。`/Applications` の既存アプリを署名修正後 Release 版に置き換え、配置後の署名検証とユーザー実機確認（初回の通話ボタン押下で OS のマイク権限ダイアログが 1 回だけ表示され、許可後に通話成功。再起動後とタブ切替では表示されない、2026-12-25）を完了。再ビルド時の再許可有無、iOS 実機の `.grant` 変更後、拒否時・設定変更後の再試行・ダイアログの用途説明文言・ブラウザタブ等の非影響・二重プロンプトの根本原因の完全確定は未確認。結果は `docs/MEASURE-M12.md` に記録）
 - 概要：Muse（muse.ai）の複数アカウントを、1つの macOS アプリ内で**分離して**使い分ける。同じウィンドウに通常のブラウザタブも置ける。複数ブラウザのプロファイル切替の代替。
 
 ---
@@ -79,7 +79,7 @@ M7 時点では扱わない。
 - `accept` 属性に基づくファイル種別のフィルタ（`WKOpenPanelParameters` は `accept` を公開しない）
 - iOS 独自のファイル選択実装（WebKit 既定を使う）、iOS のディレクトリ選択の独自対応
 - Enter / Ctrl+Enter のキーバインドを利用者が変更する設定
-- 配布・署名・公証、App Sandbox、App Store 配布
+- 配布・Developer ID 署名・公証、App Sandbox、App Store 配布
 - 自動更新（Sparkle 等）
 
 将来の候補（今回作らないが、設計上の余地は残す）：アカウントごとのプロキシ、メニューバー常駐。
@@ -137,7 +137,7 @@ M7 時点では扱わない。
 | F-28 | スクロール巻き戻し抑止 | macOS の Muse アカウントタブで、タイムライン `#hatch-chat-scroll` に限り `overflow-anchor: none` を注入し、仮想リストの行入れ替えによる scroll anchoring の巻き戻しを抑止する。ブラウザタブ・ポップアップ・iOS には適用しない（§4.15） | 必須 |
 | F-29 | キャンセルされたナビゲーションのエラー非表示 | `WebKitErrorDomain` 102 と `NSURLErrorDomain` -999（戻る・進むのキャッシュ読み込み等）を、メインフレーム・サブフレーム、`didFail` / `didFailProvisionalNavigation` の別を問わずキャンセルとして扱い、エラー画面を出さない。実際の失敗は従来どおり表示する（§4.7 / §5.4） | 必須 |
 | F-30 | ページキャッシュ復元後のタイトル更新 | ブラウザタブで戻る・進むのページキャッシュ復元後に `WKWebView.title` の KVO 監視でタブの表示名を更新する。KVO 経由の空・nil・空白のみのタイトルは無視する（§4.8） | 必須 |
-| F-31 | Muse の音声通話マイク権限 | Muse の音声通話で、Muse アカウントタブと Muse アカウントのポップアップの `https` の `muse.ai` 系オリジンからの音声要求に限り、OS のマイク権限ダイアログで許可する。カメラ・ブラウザタブ・他ホスト・第三者 iframe は拒否する（§4.16） | 必須 |
+| F-31 | Muse の音声通話マイク権限 | Muse の音声通話で、Muse アカウントタブと Muse アカウントのポップアップの `https` の `muse.ai` 系オリジンからの音声要求に限り許可し、`.grant` を返して WebKit 自身の確認ダイアログを出さず OS のマイク権限ダイアログに委ねる。カメラ・ブラウザタブ・他ホスト・第三者 iframe は `.deny` で拒否する（§4.16） | 必須 |
 
 ### 4.2 アカウント分離方式
 
@@ -402,13 +402,19 @@ M7 時点では扱わない。
 - Muse の音声通話は `getUserMedia({audio:true})` を使う。Polyphony は macOS / iOS の両ターゲットの Info.plist に、用途説明 `NSMicrophoneUsageDescription`（「Muse の音声通話でマイクを使用します。」）を含める。`project.yml` の `INFOPLIST_KEY_NSMicrophoneUsageDescription` で生成し、手書きの Info.plist は置かない。
 - `WKUIDelegate` の `webView(_:requestMediaCapturePermissionFor:initiatedByFrame:type:decisionHandler:)` を `WebViewModel` と `PopupWebSession` に実装する。`decisionHandler` はメインアクターから必ず 1 回だけ呼ぶ。
 - 許可判定は共有の `MediaCapturePolicy` で行う。
-  - 許可する条件：画面が Muse アカウントタブ（`account`）または Muse アカウントのポップアップ（`popup`）、要求種別がマイク（音声）のみ、要求元フレームのオリジンが `https` かつ `muse.ai` またはそのサブドメイン（`muse.ai` 完全一致、または `.muse.ai` で終わるホスト）。許可対象の要求には `.prompt` を返す。`.prompt` で実機の挙動に問題がある場合は、許可対象のオリジンに限り `.grant` に切り替えてよい（その場合も OS の TCC ダイアログは残る）。
+  - 許可する条件：画面が Muse アカウントタブ（`account`）または Muse アカウントのポップアップ（`popup`）、要求種別がマイク（音声）のみ、要求元フレームのオリジンが `https` かつ `muse.ai` またはそのサブドメイン（`muse.ai` 完全一致、または `.muse.ai` で終わるホスト）。許可対象の要求には `.grant` を返す。
   - 拒否する条件：ブラウザタブ（`browser`）、カメラまたはカメラ＋マイク、`https` 以外のスキーム、`muse.ai` 系以外のホスト、オリジンが取得できない場合。拒否時は `.deny` を返す。判定はトップページの URL ではなく、要求元フレームのオリジン（`WKSecurityOrigin`）で行い、Muse ページ内の第三者 iframe からの要求も拒否する。
-- 許可対象でも、最終的な OS のマイク権限（TCC）は OS のダイアログでユーザーが決定する。Polyphony は TCC や許可状態を回避・保存・自動許可しない。
+- `.grant` は WebKit 自身の確認ダイアログ（`promptForGetUserMedia`）をスキップする。OS の TCC ダイアログは別レイヤーとして残り、最終的なマイク権限は OS のダイアログでユーザーが決定する。Polyphony は TCC や許可状態を回避・保存・自動許可しない。
+- `.prompt` は要求のたびに WebKit の確認ダイアログを出す（M11 までの実装）。1 回の `getUserMedia` に対して OS の TCC 要求がアプリ直接と sandboxd 経由の 2 経路で発生する場合があり、署名なしのアプリでは許可が再利用されず 2 回表示された。正しく ad-hoc 署名されたアプリでは初回のみ 1 回表示されることを確認した（確認状況は下記）。
 - 権限を拒否された場合はアプリをクラッシュさせず、Muse 側のエラー表示にとどめる。OS の設定で許可に変えたあとの再試行は OS の権限仕様に従う。
 - 判定結果は `media` カテゴリのログに記録する（§6.2）。URL 全体、クエリ・フラグメント、Cookie、認証情報、ページ内容、音声データは記録しない。
 - 既存のファイル選択、ポップアップ、ナビゲーション、ダウンロード、タイトル更新、入力スクリプトの挙動は変えない。
-- 確認状況：macOS と iPhone 実機の Muse アカウントタブで、通話ボタンにより OS のマイク権限ダイアログが表示され、許可後に通話できることをユーザー確認済み（2026-12-24）。iPhone 実機は「許可ダイアログ表示→許可→通話成功」までを確認済み。拒否時・クラッシュなし・設定変更後の再試行・ダイアログの用途説明文言・ブラウザタブ非影響は未確認。
+- 確認状況：
+  - 確認済み（2026-12-24、ユーザー）：macOS と iPhone 実機の Muse アカウントタブで、通話ボタンにより OS のマイク権限ダイアログが表示され、許可後に通話できる（M11 時点）。
+  - 確認済み（2026-12-25、ユーザー）：正しく ad-hoc 署名された `.build` の Debug ビルドで、初回の通話ボタン押下時に OS ダイアログが 1 回だけ表示され、許可後に通話成功。同じアプリの再起動後とタブ切替ではダイアログが表示されない。
+  - 確認済み（2026-12-25、実機ログ・ユーザー報告）：署名なしの `/Applications` 版では 1 回の要求に対して 2 回表示され、許可が永続化しなかった。
+  - 確認済み（2026-12-25、ユーザー）：署名修正後の Release 版を `/Applications` に配置し、初回の通話ボタン押下時に OS ダイアログが 1 回だけ表示され、許可後に通話成功。同じアプリの再起動後とタブ切替ではダイアログが表示されない。
+  - 未確認：再ビルド時の再許可有無、iPhone 実機の `.grant` 変更後、拒否時・クラッシュなし・設定変更後の再試行・ダイアログの用途説明文言・ブラウザタブ等の非影響、二重プロンプトの根本原因の完全確定（署名不備が最有力）。詳細は `docs/MEASURE-M12.md`。
 
 ## 5. 画面・操作
 
@@ -483,15 +489,17 @@ M7 時点では扱わない。
 
 - `release.sh` で次の手順を実行する。
   1. `xcodegen generate`
-  2. Release を Universal 2（arm64 + x86_64）でビルド
+  2. Release を Universal 2（arm64 + x86_64）でビルド（`project.yml` の `CODE_SIGN_IDENTITY: "-"` / Manual / team 空による ad-hoc 署名）
   3. `AppIcon.icns` の同梱と両アーキテクチャを確認
-  4. `INSTALL_DIR`（既定 `/Applications`）へ配置
-  5. 既存の `Polyphony.app` は退避してから置換
-  6. 失敗時は新しい配置を削除し、退避したアプリを戻す
-  7. `.build/release` を終了時に削除
-- 署名・公証は行わない（Developer ID なし。バンドル署名なし。実行ファイルにリンカの adhoc マークが付く場合がある）。
+  4. ビルド成果物の署名を検証（Identifier、Info.plist 封入、Sealed Resources、CDHash、ad-hoc 署名、linker-signed のみでないこと）
+  5. `INSTALL_DIR`（既定 `/Applications`）へ配置
+  6. 既存の `Polyphony.app` は退避してから置換
+  7. 配置後の署名を再検証
+  8. 失敗時は新しい配置を削除し、退避したアプリを戻す
+  9. `.build/release` を終了時に削除
+- 署名は ad-hoc 署名（`codesign` の `-`）のみ行う。Developer ID 署名・公証・Hardened Runtime・App Sandbox・entitlements は行わない。`release.sh` は署名が確認できない場合や不整合がある場合に配置を完了させず失敗する。
 - 実行前にアプリを終了する。インストール先に書き込めない場合は `INSTALL_DIR` を指定する。
-- 動作確認では `INSTALL_DIR=/tmp/polyphony-release ./release.sh` を使い、Universal 2、AppIcon 同梱、起動を確認する。
+- 動作確認では `INSTALL_DIR=/tmp/polyphony-release ./release.sh` を使い、Universal 2、AppIcon 同梱、署名検証、起動を確認する。
 - macOS 27 では x86_64 が非推奨の警告を出すが、要求どおり Universal 2 に含める。
 - 既存のアカウントデータ（UserDefaults / WebKit のデータストア）はアプリバンドル外にあり、置換では削除されない。
 - **アイコン表示の注意**：`.build` はビルド用の隠しディレクトリで、LaunchServices が登録・更新せず Finder / Dock が汎用アイコンを表示することがある。アイコン確認は配置済みアプリまたは通常のディレクトリへコピーしたアプリで行う。古いキャッシュが残る場合は `lsregister -f`、`killall Dock`、macOS の再起動を順に試す。
@@ -513,7 +521,7 @@ M7 時点では扱わない。
 - WebView の表示内容（Muse の画面）をスクリーンショットとして保存する機能は持たない。
 - ポップアップは open / close（理由）/ ブロックしたスキームを、ホスト名・深さまで記録する。URL 全体、クエリ・フラグメント、Cookie、認証情報、ページ内容は記録しない。
 - macOS のファイル選択は、open / complete / cancel / fail / busy と、件数・種別（ファイル／ディレクトリ）、複数選択・ディレクトリ要求の有無、失敗理由だけを記録する。ファイル名、パス、拡張子、URL、内容、Cookie、認証情報は記録しない。iOS は WebKit 既定のため Polyphony のファイル選択ログは出さない。
-- マイク権限の判定は `media` カテゴリに、対象（`account` / `browser` / `popup`）、要求種別（`microphone` / `camera` / `cameraAndMicrophone` / `unsupported`）、判定（`allow` / `deny`）、理由（`allowed` / `unsupported_surface` / `unsupported_type` / `missing_origin` / `non_https_origin` / `not_muse_origin`）、要求元ホストだけを記録する。URL 全体、クエリ・フラグメント、Cookie、認証情報、ページ内容、音声データは記録しない。
+- マイク権限の判定は `media` カテゴリに、対象（`account` / `browser` / `popup`）、要求種別（`microphone` / `camera` / `cameraAndMicrophone` / `unsupported`）、判定（`allow` / `deny`）、理由（`allowed` / `unsupported_surface` / `unsupported_type` / `missing_origin` / `non_https_origin` / `not_muse_origin`）、要求元ホストだけを記録する。`decision=allow` は delegate が許可対象の要求に `.grant` を返したことに対応する。URL 全体、クエリ・フラグメント、Cookie、認証情報、ページ内容、音声データは記録しない。
 
 ## 7. データ
 
@@ -583,7 +591,7 @@ M7 時点では扱わない。
 | 復元 | ブラウザタブの一覧と各最終 URL が再起動後に復元される | ストアの単体テスト。GUI の再起動確認はユーザー確認待ち |
 | 表示 | ブラウザタブの表示名が、戻る・進むのページキャッシュ復元後も戻り先の title になる | ユーザー確認（2026-12-16、25ch.jp・25ch.jp 以外の一般サイト・戻る/進むの繰り返し）。復元先が元々タイトル空のケースと iOS 実機は未確認。単体テストは `WebViewModelTitleTests` |
 | 性能 | ブラウザタブは非アクティブも保持する | 件数上限なし。メモリは記録のみ |
-| セキュリティ | マイク権限は Muse の音声通話に必要な範囲に限定する | Muse アカウントタブと Muse アカウントのポップアップの `https` の `muse.ai` 系オリジンからの音声要求だけを許可し、カメラ・ブラウザタブ・他ホスト・第三者 iframe は拒否する。`MediaCapturePolicyTests` と生成 Info.plist の確認。macOS と iPhone 実機は許可ダイアログ表示→許可→通話成功をユーザー確認済み（2026-12-24）。拒否・設定変更後の再試行・ダイアログの用途説明文言・ブラウザタブ非影響は未確認（AC-58〜AC-60） |
+| セキュリティ | マイク権限は Muse の音声通話に必要な範囲に限定する | Muse アカウントタブと Muse アカウントのポップアップの `https` の `muse.ai` 系オリジンからの音声要求だけを許可し、カメラ・ブラウザタブ・他ホスト・第三者 iframe は拒否する。許可対象には `.grant` を返して WebKit の確認ダイアログを出さず、OS の TCC ダイアログは残す。`MediaCapturePolicyTests` を含む 200 件の単体テストと生成 Info.plist の確認。署名なし版では 2 回表示・非永続化を実測し、正しく ad-hoc 署名した `.build` Debug ビルドと署名修正後の Release 版（`/Applications`）では初回 1 回・再起動後なし・タブ切替なしをユーザー確認済み（2026-12-25）。再ビルド時の再許可有無、iOS 実機の `.grant` 変更後、拒否・設定変更後の再試行・ダイアログの用途説明文言・ブラウザタブ等の非影響・二重プロンプトの根本原因の完全確定は未確認（AC-58〜AC-60） |
 | セキュリティ | 認証情報の保存・エクスポート機能を持たない | 機能一覧で確認 |
 | セキュリティ | アカウント削除後、対象データが残らない | 削除フローは実装済み。実アカウントの削除は未実施のため実機確認は未確認（M2-3） |
 | 互換性 | macOS 27 以降で動作する | 開発・利用環境の macOS 27 で確認（実機確認はユーザー確認待ち） |
@@ -591,7 +599,7 @@ M7 時点では扱わない。
 | 互換性 | Muse のテキストエリア DOM 変更への追随 | 2026-12-01 に実 Muse で確認済み（ユーザー）。変更時は機能を止めて報告（AC-15） |
 | 外観 | アプリアイコン | 1024×1024 の PNG から 16〜1024px の AppIcon を生成し、Asset Catalog に含める。Dock / Finder で確認（AC-14） |
 | 保守性 | 外部依存パッケージなし | `project.yml` に依存を追加しない |
-| 保守性 | ローカルリリース | `release.sh` で Universal 2・未署名のアプリを `INSTALL_DIR` へ退避付きで配置。失敗時ロールバック、derivedData 削除（AC 外の運用要件） |
+| 保守性 | ローカルリリース | `release.sh` で Universal 2 を ad-hoc 署名（`CODE_SIGN_IDENTITY: "-"`）でビルドし、ビルド後・配置後に署名検証してから `INSTALL_DIR` へ退避付きで配置。失敗時は配置を削除して退避アプリを復元し、derivedData を削除。Developer ID 署名・公証・Hardened Runtime・App Sandbox は行わない（AC 外の運用要件） |
 | 保守性 | 遷移ポリシーに単体テストがある | `xcodebuild test`（M1、M4 で外部リンク意図と blob: を追加） |
 | 外観 | ブラウザタブの表示名 | Web ページの title。空は「ブラウザ N」、長い場合は末尾省略。title 変更に追随 | `BrowserTabStoreTests` とタイトル監視テスト。GUI 確認はユーザー確認待ち |
 | 互換性 | ブラウザタブの textarea / contenteditable | Enter 改行 / Ctrl+Enter 送信。ログイン・認証系とロケーションバーは対象外 | `MuseTextInputScriptTests` / `BrowserSessionStoreTests` |
@@ -689,9 +697,9 @@ M7 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M7.md
 55. **AC-55** macOS のブラウザタブで、25ch.jp のページ A → ページ B → 戻るを行ったとき、タブバーのタイトルがページ A の title になることをユーザーが確認した（2026-12-16、約 10 回）。戻る → 進む → 戻るの繰り返しでもタイトルが追随することを同日に確認した。25ch.jp 以外の一般サイトでも、戻る操作でタイトルが戻り先へ変わることを確認した。更新は `WKWebView.title` の KVO 監視による（F-30 / §4.8）。
 56. **AC-56** 再読み込みと通常のリンク遷移で、ブラウザタブのタイトルが従来どおり更新されることをユーザーが確認した（2026-12-16）。KVO 経由の空・nil・空白のみのタイトルは無視し、遷移中の一時的な空で既存の表示名を消さない。`pageshow` / `popstate` による再通知は採用しない。既存 189 件と新規 4 件の計 193 件の単体テストが成功した。復元先が元々タイトル空のページでは前の表示名が残る（未確認・既知の未対応、§4.8）。
 57. **AC-57** iOS のビルドが成功し、macOS と共有する `WebViewModel` の変更で、ポップアップ・ダウンロード・タブ復元を含む既存の挙動が変わらない。iOS 実機での戻る操作は未確認。
-58. **AC-58** macOS の Muse アカウントタブで通話ボタンを押すと、OS のマイク権限ダイアログが表示され、許可後に通話できることをユーザーが確認した（2026-12-24）。拒否時にクラッシュせず Muse のエラー表示にとどまること、システム設定で許可に変えたあとの再試行、ダイアログに表示された用途説明の文言は未確認。更新は `NSMicrophoneUsageDescription` と `WKUIDelegate` の `requestMediaCapturePermissionFor` による（F-31 / §4.16）。
-59. **AC-59** iPhone 実機の Muse アカウントタブで、通話ボタンによりマイク権限ダイアログが表示され、許可後に通話できることをユーザーが確認した（2026-12-24）。拒否時のエラー表示・クラッシュなし、設定変更後の再試行、ダイアログに表示された用途説明の文言は未確認。iOS のビルドは成功した。
-60. **AC-60** 生成された macOS / iOS の Info.plist に `NSMicrophoneUsageDescription`（「Muse の音声通話でマイクを使用します。」）が含まれることを `plutil` で確認した。マイク許可は Muse アカウントタブと Muse アカウントのポップアップの `https` の `muse.ai` 系オリジンからの音声要求に限られ、カメラ・ブラウザタブ・他ホスト・第三者 iframe は拒否されることを `MediaCapturePolicyTests` で確認した。既存 193 件と新規 7 件の計 200 件の単体テスト、macOS build / test、iOS build が成功した。iPhone 実機は許可ダイアログ表示→許可→通話成功をユーザー確認済み（2026-12-24）。実機での拒否時の挙動、ダイアログの用途説明文言、ブラウザタブ・ポップアップ・第三者 iframe の非影響は未確認。
+58. **AC-58** macOS の Muse アカウントタブで通話ボタンを押すと、初回は OS のマイク権限ダイアログが表示され、許可後に通話できることをユーザーが確認した（2026-12-24）。許可対象の要求には `.grant` を返して WebKit 自身の確認ダイアログを出さず、OS の TCC ダイアログに委ねる（§4.16）。正しく ad-hoc 署名された `.build` Debug ビルドでは、初回ダイアログ 1 回・許可後通話成功・再起動後なし・タブ切替なしをユーザー確認済み（2026-12-25）。署名なしの `/Applications` 版では 1 回の要求で 2 回表示・非永続化を実測した（2026-12-25）。署名修正後の Release 版（`/Applications`）でも、初回ダイアログ 1 回・許可後通話成功・再起動後なし・タブ切替なしをユーザー確認済み（2026-12-25）。拒否時・クラッシュなし・設定変更後の再試行・用途説明文言・再ビルド後の再許可有無は未確認。
+59. **AC-59** iPhone 実機の Muse アカウントタブで、通話ボタンによりマイク権限ダイアログが表示され、許可後に通話できることをユーザーが確認した（2026-12-24）。拒否時のエラー表示・クラッシュなし、設定変更後の再試行、ダイアログに表示された用途説明の文言は未確認。`.grant` 変更後の iPhone 実機での挙動は未確認。iOS のビルドは成功した。
+60. **AC-60** 生成された macOS / iOS の Info.plist に `NSMicrophoneUsageDescription`（「Muse の音声通話でマイクを使用します。」）が含まれることを `plutil` で確認した（macOS は `net.wizard-limit.polyphony`、iOS は `net.wizard-limit.polyphony.ios`）。マイク許可は Muse アカウントタブと Muse アカウントのポップアップの `https` の `muse.ai` 系オリジンからの音声要求に限られ、カメラ・ブラウザタブ・他ホスト・第三者 iframe は拒否されることを `MediaCapturePolicyTests` で確認した。許可時は `.grant`、拒否時は `.deny` を返すことを同テストで確認した。既存 193 件と更新した 7 件の計 200 件の単体テスト、macOS build / test、iOS build が成功した（2026-12-25 再実行）。実機での拒否時の挙動、ダイアログの用途説明文言、ブラウザタブ・ポップアップ・第三者 iframe の非影響、iOS 実機の `.grant` 変更後は未確認。
 
 ## 11. 決定事項と未決事項
 
@@ -735,13 +743,13 @@ M7 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M7.md
 | UI | SwiftUI + AppKit 補助、1 ウィンドウ、アカウントタブ + ブラウザタブ | 最小構成で保守しやすい |
 | プロジェクト生成 | XcodeGen（`project.yml` を正とし、`.xcodeproj` は生成物） | 差分レビューと再生成を容易にする |
 | 命名 | 製品名・表示名 Polyphony、Bundle ID `net.wizard-limit.polyphony` | 指定どおり。旧版とは Bundle ID が異なるため、旧アプリのログイン・設定は引き継がない |
-| サンドボックス | なし（ローカル利用・配布なし）。Hardened Runtime なし | 指定どおり。署名・公証もしない |
+| サンドボックス | なし（ローカル利用・配布なし）。Hardened Runtime なし | 指定どおり。ad-hoc 署名は行い、Developer ID 署名・公証はしない |
 | アカウント保存 | UserDefaults に JSON | 件数が少なく、移行も容易 |
 | 認証コード・パスワード | 保存・自動入力しない | 認証情報を保持しない |
 | メール項目 | 表示用の任意入力。サイトから取得しない | 秘密情報を増やさず、識別を助ける |
 | macOS のファイル選択 | `NSOpenPanel` を親ウィンドウのシートで表示。アプリ全体で 1 パネル、再入は `nil`。`accept` フィルタは行わない | ユーザー決定（2026-12-12）。Muse の添付ボタン無反応への対応（M7） |
 | iOS のファイル選択 | WebKit 既定のファイル選択を使い、独自の `runOpenPanelWith` は実装しない | ユーザー確認（2026-12-12）。既定動作を上書きして壊さないため |
-| Muse の音声通話のマイク権限 | macOS / iOS の Muse アカウントタブと Muse アカウントのポップアップに限り、`https` の `muse.ai` 系オリジンからの音声要求だけを許可する。カメラ・ブラウザタブ・他ホスト・第三者 iframe は拒否する。許可対象は `.prompt`、それ以外は `.deny`。両ターゲットの Info.plist に `NSMicrophoneUsageDescription` を含め、判定と `media` ログを `MediaCapturePolicy` に置く | ユーザー承認（2026-12-24）。Muse の `getUserMedia({audio:true})` の失敗への対応（M11）。macOS と iPhone 実機は許可ダイアログ表示→許可→通話成功をユーザー確認済み（2026-12-24）。iPhone の拒否時・再試行・用途説明文言は未確認 |
+| Muse の音声通話のマイク権限 | macOS / iOS の Muse アカウントタブと Muse アカウントのポップアップに限り、`https` の `muse.ai` 系オリジンからの音声要求だけを許可する。カメラ・ブラウザタブ・他ホスト・第三者 iframe は拒否する。許可対象は `.grant`、それ以外は `.deny`。両ターゲットの Info.plist に `NSMicrophoneUsageDescription` を含め、判定と `media` ログを `MediaCapturePolicy` に置く | ユーザー承認（2026-12-24）。Muse の `getUserMedia({audio:true})` の失敗への対応（M11）。M12 で `.prompt` から `.grant` に変更し、WebKit の確認ダイアログをスキップして OS の TCC ダイアログに委ねる（ユーザー承認 2026-12-24）。macOS と iPhone 実機は M11 時点で許可ダイアログ表示→許可→通話成功をユーザー確認済み（2026-12-24）。正しく ad-hoc 署名された `.build` Debug ビルドおよび署名修正後の Release 版（`/Applications`）で初回 1 回・再起動後なし・タブ切替なしを確認済み（2026-12-25）。署名なし版では 2 回・非永続化。iOS 実機の `.grant` 変更後、拒否時・再試行・用途説明文言、再ビルド時の再許可有無は未確認 |
 | 参照実装 | 見ない（クリーンルーム） | 指定された制約。設計は Apple 公開 API と一般知識のみ |
 
 ### 11.2 未決事項
@@ -792,7 +800,7 @@ M7 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M7.md
   - アカウントタブのポップアップは `IOSPopupPresenter` と `PopupViewController` でページシート表示する。アクティブなシーンの最上位からモーダルを出し、既存ポップアップがあればその上にネストする。ナビゲーションバーに title・ホスト・「閉じる」を置き、スワイプでも閉じられる（§4.13）。
   - ポップアップはバックグラウンド移行では維持し、シーン破棄・切断時に閉じる。
   - ファイル選択は WebKit 既定の動作を使う。Polyphony は iOS に `runOpenPanelWith` を実装しない。WebKit 既定のファイル選択を上書きして現在の添付操作を壊さないため、アカウントタブ・ブラウザタブ・ポップアップのいずれも変更しない（§4.14）。
-  - マイク権限は macOS と共通の `MediaCapturePolicy`、`WebViewModel` / `PopupWebSession` の `requestMediaCapturePermissionFor`、両ターゲットの `NSMicrophoneUsageDescription` で扱う（§4.16）。iPhone 実機の Muse アカウントタブでは、権限ダイアログ表示→許可→通話成功までをユーザー確認済み（2026-12-24）。拒否時・クラッシュなし・設定変更後の再試行・ダイアログの用途説明文言は未確認。
+  - マイク権限は macOS と共通の `MediaCapturePolicy`、`WebViewModel` / `PopupWebSession` の `requestMediaCapturePermissionFor`、両ターゲットの `NSMicrophoneUsageDescription` で扱う（§4.16）。許可対象には `.grant` を返す。iPhone 実機の Muse アカウントタブでは、M11 時点で権限ダイアログ表示→許可→通話成功までをユーザー確認済み（2026-12-24）。`.grant` 変更後の iPhone 実機での挙動、拒否時・クラッシュなし・設定変更後の再試行・ダイアログの用途説明文言は未確認。
 - アイコン: 既存の AppIcon を元に iOS 用 AppIcon セットを生成し、1024 marketing アイコンを含める。
 - ビルド確認:
   - macOS: `xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -destination 'platform=macOS' -derivedDataPath .build test`
@@ -840,3 +848,6 @@ M7 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M7.md
 | 2026-12-16 | v0.34 | ブラウザタブで戻る・進むのページキャッシュ復元後に、`WKWebView.title` の KVO 監視でタブの表示名を更新する。KVO 経由の空・nil・空白のみのタイトルは無視し、復元先が元々タイトル空のページでは前の表示名が残る既知の未対応を明記。`pageshow` / `popstate` による再通知は採用しない（復元時の `pageshow` で `document.title` が空のため）。F-30 と AC-55〜AC-57 を追加（§4.8 / §9） | 25ch.jp の戻る操作でブラウザタブのタイトルが更新されない問題の修正（M10） |
 | 2026-12-24 | v0.35 | Muse の音声通話で `getUserMedia({audio:true})` を許可するため、macOS / iOS の Info.plist に `NSMicrophoneUsageDescription` を追加し、`WKUIDelegate` の `requestMediaCapturePermissionFor` で Muse アカウントタブと Muse アカウントのポップアップの `https` の `muse.ai` 系オリジンからの音声要求だけを許可する。カメラ・ブラウザタブ・他ホスト・第三者 iframe は拒否し、判定は `MediaCapturePolicy`、`media` カテゴリの最小ログを追加。F-31 と AC-58〜AC-60 を追加（§4.16 / §6.2 / §9） | Muse の音声通話ボタンでマイク権限が得られない問題の修正（M11） |
 | 2026-12-24 | v0.36 | iPhone 実機の Muse アカウントタブで、権限ダイアログ表示→許可→通話成功までをユーザー確認済み（2026-12-24）として反映。拒否時・クラッシュなし・設定変更後の再試行・ダイアログの用途説明文言は未確認として区別。§4.16 / §9 / §11.1 / §12 / AC-59 / AC-60 の iPhone 実機の確認状況を更新 | iPhone 実機の手動確認結果を仕様に反映（M11） |
+| 2026-12-25 | v0.37 | 許可対象のマイク要求への回答を `.prompt` から `.grant` に変更し、WebKit 自身の確認ダイアログをスキップして OS の TCC ダイアログに委ねることを明記。1 回の要求で OS が 2 経路に問い合わせる場合があること、正しく ad-hoc 署名した `.build` Debug ビルドでは初回 1 回・再起動後なし・タブ切替なしを確認済み（2026-12-25）、署名なし版では 2 回・非永続化を実測したことを記録。`decision=allow` が `.grant` 対応であること、全拒否理由が `.deny` のままであること、未確認項目（署名修正後 Release、iOS 実機の `.grant` 変更後、拒否・再試行・用途説明文言等）を区別。F-31 / §4.16 / §6.2 / §9 / AC-58〜AC-60 / §11.1 / §12 を更新（`docs/MEASURE-M12.md`） | Muse タブ切替でマイク確認ダイアログが繰り返し出る問題の修正と実機確認（M12） |
+| 2026-12-25 | v0.38 | `release.sh` の署名無効オプションを外し、`project.yml` の ad-hoc 署名に任せるよう変更。ビルド後・配置後に `codesign --verify --strict` と `codesign -dvvv` で Identifier・Info.plist 封入・Sealed Resources・CDHash・ad-hoc 署名・linker-signed でないことを検証し、不備時は失敗することを明記。Developer ID 署名・公証・Hardened Runtime・App Sandbox・entitlements は行わない。§5.7 / §9 / §11.1 / §13 を更新 | 署名なしのリリース版で二重プロンプトと TCC 非永続化が再発する問題の防止（M12-3） |
+| 2026-12-25 | v0.39 | `/Applications` の Release 版を ad-hoc 署名付きで置き換え、配置後の `codesign --verify --strict` 成功と、ユーザー実機確認（初回の通話ボタン押下で OS のマイク権限ダイアログ 1 回・許可後通話成功・再起動後なし・タブ切替なし、2026-12-25）を反映。署名修正後の Release 版を確認済みに更新し、再ビルド時の再許可有無、iOS 実機の `.grant` 変更後、拒否時・設定変更後の再試行・ダイアログの用途説明文言・ブラウザタブ等の非影響・二重プロンプトの根本原因の完全確定は未確認のまま明記。§4.16 / §9 / AC-58 / §11.1 を更新（v0.38 の履歴は変更しない） | リリース版の実機確認結果を仕様に反映（M12-3） |
