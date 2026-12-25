@@ -1,8 +1,8 @@
 # Polyphony 仕様書（SPEC）
 
 - 作成日：2026-11-30
-- 更新：2026-12-25 v0.37（M12: マイク許可を `.grant` に変更し、実機確認結果を反映）
-- 状態：**M12-1 / M12-2 完了**（macOS の正しく ad-hoc 署名されたビルドで、初回の通話時に OS のマイク権限ダイアログが 1 回だけ表示され、許可後に通話でき、再起動後とタブ切替では表示されないことをユーザー確認済み（2026-12-25）。署名なし版では 2 回表示・非永続化を実測。署名修正後の Release 版、iOS 実機の `.grant` 変更後、拒否時・設定変更後の再試行・ダイアログの用途説明文言・ブラウザタブ非影響・二重プロンプトの根本原因の完全確定は未確認。結果は `docs/MEASURE-M12.md` に記録）
+- 更新：2026-12-25 v0.38（M12-3: リリースビルドを ad-hoc 署名し、署名検証を追加）
+- 状態：**M12 完了**（M12-1 / M12-2 の `.grant` 化と実機確認に続き、M12-3 で `release.sh` が Release を正しく ad-hoc 署名し、ビルド後・配置後に署名検証するよう更新。一時ディレクトリでの署名・Universal 2・退避・ロールバック検証は完了。`/Applications` の置き換えと配置後の実機確認は未確認。署名修正後の Release 版、iOS 実機の `.grant` 変更後、拒否時・設定変更後の再試行・ダイアログの用途説明文言・ブラウザタブ非影響・二重プロンプトの根本原因の完全確定も未確認。結果は `docs/MEASURE-M12.md` に記録）
 - 概要：Muse（muse.ai）の複数アカウントを、1つの macOS アプリ内で**分離して**使い分ける。同じウィンドウに通常のブラウザタブも置ける。複数ブラウザのプロファイル切替の代替。
 
 ---
@@ -79,7 +79,7 @@ M7 時点では扱わない。
 - `accept` 属性に基づくファイル種別のフィルタ（`WKOpenPanelParameters` は `accept` を公開しない）
 - iOS 独自のファイル選択実装（WebKit 既定を使う）、iOS のディレクトリ選択の独自対応
 - Enter / Ctrl+Enter のキーバインドを利用者が変更する設定
-- 配布・署名・公証、App Sandbox、App Store 配布
+- 配布・Developer ID 署名・公証、App Sandbox、App Store 配布
 - 自動更新（Sparkle 等）
 
 将来の候補（今回作らないが、設計上の余地は残す）：アカウントごとのプロキシ、メニューバー常駐。
@@ -488,15 +488,17 @@ M7 時点では扱わない。
 
 - `release.sh` で次の手順を実行する。
   1. `xcodegen generate`
-  2. Release を Universal 2（arm64 + x86_64）でビルド
+  2. Release を Universal 2（arm64 + x86_64）でビルド（`project.yml` の `CODE_SIGN_IDENTITY: "-"` / Manual / team 空による ad-hoc 署名）
   3. `AppIcon.icns` の同梱と両アーキテクチャを確認
-  4. `INSTALL_DIR`（既定 `/Applications`）へ配置
-  5. 既存の `Polyphony.app` は退避してから置換
-  6. 失敗時は新しい配置を削除し、退避したアプリを戻す
-  7. `.build/release` を終了時に削除
-- 署名・公証は行わない（Developer ID なし。バンドル署名なし。実行ファイルにリンカの adhoc マークが付く場合がある）。
+  4. ビルド成果物の署名を検証（Identifier、Info.plist 封入、Sealed Resources、CDHash、ad-hoc 署名、linker-signed のみでないこと）
+  5. `INSTALL_DIR`（既定 `/Applications`）へ配置
+  6. 既存の `Polyphony.app` は退避してから置換
+  7. 配置後の署名を再検証
+  8. 失敗時は新しい配置を削除し、退避したアプリを戻す
+  9. `.build/release` を終了時に削除
+- 署名は ad-hoc 署名（`codesign` の `-`）のみ行う。Developer ID 署名・公証・Hardened Runtime・App Sandbox・entitlements は行わない。`release.sh` は署名が確認できない場合や不整合がある場合に配置を完了させず失敗する。
 - 実行前にアプリを終了する。インストール先に書き込めない場合は `INSTALL_DIR` を指定する。
-- 動作確認では `INSTALL_DIR=/tmp/polyphony-release ./release.sh` を使い、Universal 2、AppIcon 同梱、起動を確認する。
+- 動作確認では `INSTALL_DIR=/tmp/polyphony-release ./release.sh` を使い、Universal 2、AppIcon 同梱、署名検証、起動を確認する。
 - macOS 27 では x86_64 が非推奨の警告を出すが、要求どおり Universal 2 に含める。
 - 既存のアカウントデータ（UserDefaults / WebKit のデータストア）はアプリバンドル外にあり、置換では削除されない。
 - **アイコン表示の注意**：`.build` はビルド用の隠しディレクトリで、LaunchServices が登録・更新せず Finder / Dock が汎用アイコンを表示することがある。アイコン確認は配置済みアプリまたは通常のディレクトリへコピーしたアプリで行う。古いキャッシュが残る場合は `lsregister -f`、`killall Dock`、macOS の再起動を順に試す。
@@ -596,7 +598,7 @@ M7 時点では扱わない。
 | 互換性 | Muse のテキストエリア DOM 変更への追随 | 2026-12-01 に実 Muse で確認済み（ユーザー）。変更時は機能を止めて報告（AC-15） |
 | 外観 | アプリアイコン | 1024×1024 の PNG から 16〜1024px の AppIcon を生成し、Asset Catalog に含める。Dock / Finder で確認（AC-14） |
 | 保守性 | 外部依存パッケージなし | `project.yml` に依存を追加しない |
-| 保守性 | ローカルリリース | `release.sh` で Universal 2・未署名のアプリを `INSTALL_DIR` へ退避付きで配置。失敗時ロールバック、derivedData 削除（AC 外の運用要件） |
+| 保守性 | ローカルリリース | `release.sh` で Universal 2 を ad-hoc 署名（`CODE_SIGN_IDENTITY: "-"`）でビルドし、ビルド後・配置後に署名検証してから `INSTALL_DIR` へ退避付きで配置。失敗時は配置を削除して退避アプリを復元し、derivedData を削除。Developer ID 署名・公証・Hardened Runtime・App Sandbox は行わない（AC 外の運用要件） |
 | 保守性 | 遷移ポリシーに単体テストがある | `xcodebuild test`（M1、M4 で外部リンク意図と blob: を追加） |
 | 外観 | ブラウザタブの表示名 | Web ページの title。空は「ブラウザ N」、長い場合は末尾省略。title 変更に追随 | `BrowserTabStoreTests` とタイトル監視テスト。GUI 確認はユーザー確認待ち |
 | 互換性 | ブラウザタブの textarea / contenteditable | Enter 改行 / Ctrl+Enter 送信。ログイン・認証系とロケーションバーは対象外 | `MuseTextInputScriptTests` / `BrowserSessionStoreTests` |
@@ -740,7 +742,7 @@ M7 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M7.md
 | UI | SwiftUI + AppKit 補助、1 ウィンドウ、アカウントタブ + ブラウザタブ | 最小構成で保守しやすい |
 | プロジェクト生成 | XcodeGen（`project.yml` を正とし、`.xcodeproj` は生成物） | 差分レビューと再生成を容易にする |
 | 命名 | 製品名・表示名 Polyphony、Bundle ID `net.wizard-limit.polyphony` | 指定どおり。旧版とは Bundle ID が異なるため、旧アプリのログイン・設定は引き継がない |
-| サンドボックス | なし（ローカル利用・配布なし）。Hardened Runtime なし | 指定どおり。署名・公証もしない |
+| サンドボックス | なし（ローカル利用・配布なし）。Hardened Runtime なし | 指定どおり。ad-hoc 署名は行い、Developer ID 署名・公証はしない |
 | アカウント保存 | UserDefaults に JSON | 件数が少なく、移行も容易 |
 | 認証コード・パスワード | 保存・自動入力しない | 認証情報を保持しない |
 | メール項目 | 表示用の任意入力。サイトから取得しない | 秘密情報を増やさず、識別を助ける |
@@ -846,3 +848,4 @@ M7 のビルド・単体テスト・手動確認の結果は `docs/MEASURE-M7.md
 | 2026-12-24 | v0.35 | Muse の音声通話で `getUserMedia({audio:true})` を許可するため、macOS / iOS の Info.plist に `NSMicrophoneUsageDescription` を追加し、`WKUIDelegate` の `requestMediaCapturePermissionFor` で Muse アカウントタブと Muse アカウントのポップアップの `https` の `muse.ai` 系オリジンからの音声要求だけを許可する。カメラ・ブラウザタブ・他ホスト・第三者 iframe は拒否し、判定は `MediaCapturePolicy`、`media` カテゴリの最小ログを追加。F-31 と AC-58〜AC-60 を追加（§4.16 / §6.2 / §9） | Muse の音声通話ボタンでマイク権限が得られない問題の修正（M11） |
 | 2026-12-24 | v0.36 | iPhone 実機の Muse アカウントタブで、権限ダイアログ表示→許可→通話成功までをユーザー確認済み（2026-12-24）として反映。拒否時・クラッシュなし・設定変更後の再試行・ダイアログの用途説明文言は未確認として区別。§4.16 / §9 / §11.1 / §12 / AC-59 / AC-60 の iPhone 実機の確認状況を更新 | iPhone 実機の手動確認結果を仕様に反映（M11） |
 | 2026-12-25 | v0.37 | 許可対象のマイク要求への回答を `.prompt` から `.grant` に変更し、WebKit 自身の確認ダイアログをスキップして OS の TCC ダイアログに委ねることを明記。1 回の要求で OS が 2 経路に問い合わせる場合があること、正しく ad-hoc 署名した `.build` Debug ビルドでは初回 1 回・再起動後なし・タブ切替なしを確認済み（2026-12-25）、署名なし版では 2 回・非永続化を実測したことを記録。`decision=allow` が `.grant` 対応であること、全拒否理由が `.deny` のままであること、未確認項目（署名修正後 Release、iOS 実機の `.grant` 変更後、拒否・再試行・用途説明文言等）を区別。F-31 / §4.16 / §6.2 / §9 / AC-58〜AC-60 / §11.1 / §12 を更新（`docs/MEASURE-M12.md`） | Muse タブ切替でマイク確認ダイアログが繰り返し出る問題の修正と実機確認（M12） |
+| 2026-12-25 | v0.38 | `release.sh` の署名無効オプションを外し、`project.yml` の ad-hoc 署名に任せるよう変更。ビルド後・配置後に `codesign --verify --strict` と `codesign -dvvv` で Identifier・Info.plist 封入・Sealed Resources・CDHash・ad-hoc 署名・linker-signed でないことを検証し、不備時は失敗することを明記。Developer ID 署名・公証・Hardened Runtime・App Sandbox・entitlements は行わない。§5.7 / §9 / §11.1 / §13 を更新 | 署名なしのリリース版で二重プロンプトと TCC 非永続化が再発する問題の防止（M12-3） |

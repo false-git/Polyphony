@@ -1,11 +1,12 @@
 # M12 実測メモ：Polyphony
 
 - 計測日：2026-12-25
-- 対象：`m12` ブランチ（M12-1 コミット `511c141`、M12-2 完了時点。M12-3 は承認済み・未着手）
+- 対象：`m12` ブランチ（M12-1 コミット `511c141`、M12-2 コミット `c7b63e0`、M12-3 完了時点。`/Applications` は未置換・承認待ち）
 - 環境：macOS 27.3.1（26C91）、Xcode 27.3（27C47）、Swift 6.4.4 / SwiftUI + WKWebView。iOS は `generic/platform=iOS` のビルドで確認し、iPhone 実機の確認は行っていない。個人パス・ホスト名・共有名は書かない
 - ビルド・テスト：
   - macOS: `xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -configuration Debug -derivedDataPath .build build` → `xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -destination 'platform=macOS' -derivedDataPath .build test`
   - iOS: `xcodebuild -project Polyphony.xcodeproj -scheme PolyphonyIOS -destination "generic/platform=iOS" -derivedDataPath .build/ios CODE_SIGNING_ALLOWED=NO build`
+  - リリース検証：`INSTALL_DIR=<一時ディレクトリ> ./release.sh`、`codesign --verify --strict`、`codesign -dvvv`、`lipo -archs`
 - 数値：実測値のみを書く。未確認の項目は「未確認」と明記し、実施済みとして扱わない。
 
 ## 1. 結果の要約
@@ -17,11 +18,14 @@
 | iOS build（M12-2 再実行） | 成功（`CODE_SIGNING_ALLOWED=NO`） |
 | 更新した単体テスト | `MediaCapturePolicyTests` 7 件（既存 193 件は変更なし） |
 | M12-1 コミット | `511c141` `M12-1: マイク許可の判定を .grant に変更する` |
-| M12-2 の変更 | `docs/SPEC.md` v0.37、`docs/MEASURE-M12.md`、`docs/PLAN-M12.md`（M12-2 結果・M12-3 承認済み・未着手） |
+| M12-2 の変更 | `docs/SPEC.md` v0.37、`docs/MEASURE-M12.md`、`docs/PLAN-M12.md`（M12-2 時点で M12-3 は承認済み・未着手） |
+| M12-3 の変更 | `release.sh` の Release を ad-hoc 署名するビルドと署名検証、`docs/SPEC.md` v0.38、`README.md`、`docs/PLAN-M12.md`、`docs/MEASURE-M12.md` |
 | 生成 Info.plist（macOS / iOS） | 両方に `NSMicrophoneUsageDescription` = 「Muse の音声通話でマイクを使用します。」を確認 |
 | 正しく ad-hoc 署名した `.build` Debug ビルドの実機確認 | 初回ダイアログ 1 回・許可後通話成功・再起動後なし・タブ切替なしをユーザー確認済み（2026-12-25） |
 | 署名なし `/Applications` 版の実測 | 1 回の要求でダイアログ 2 回・再起動後の許可維持なし（2026-12-25） |
-| 署名修正後の Release 版 | 未確認（M12-3 未実施） |
+| M12-3 `release.sh` 一時ディレクトリ検証 | 成功（exit 0）。Release / Universal 2（`x86_64 arm64`）、`AppIcon.icns` あり、`codesign --verify --strict` 成功、Identifier / Info.plist / Sealed Resources / CDHash / ad-hoc 署名を確認 |
+| M12-3 失敗時ロールバック検証（一時ディレクトリ） | 成功（exit 1）。配置後の確認失敗で新配置を削除し、退避した既存アプリを復元、`.build/release` を削除 |
+| 署名修正後の Release 版 | 一時ディレクトリでビルド・署名検証済み。`/Applications` への配置と配置後の実機挙動は未確認（承認待ち） |
 | iPhone 実機の `.grant` 変更後 | 未確認 |
 | 拒否時・設定変更後の再試行・用途説明文言 | 未確認 |
 | ブラウザタブ・ポップアップ・第三者 iframe の非影響 | 未確認 |
@@ -41,7 +45,7 @@ macOS 版で Muse のタブを切り替えるたびに、マイク許可の確�
   2. WebKit GPU プロセスのマイクキャプチャに伴う sandboxd 経由の要求：`com.apple.webkit.microphone` sandbox extension の発行 → sandboxd の承認要求 → `tccd` のプロンプト。
 - `.grant` 変更後、M12-1 の正しく ad-hoc 署名された `.build` Debug ビルドでは、初回の通話ボタン押下時に OS ダイアログが 1 回だけ表示され、許可後に通話成功。同じアプリの再起動後とタブ切替ではダイアログが表示されなかった（ユーザー確認・2026-12-25）。
 - 一方、`release.sh` が `CODE_SIGNING_ALLOWED=NO` / `CODE_SIGN_IDENTITY=""` / `DEVELOPMENT_TEAM=""` でビルドし `ditto` で配置した署名なしの `/Applications/Polyphony.app` では、同じビルドでも 1 回の要求に対して OS ダイアログが 2 回表示され、再起動後に許可が維持されなかった（実機ログ・ユーザー報告・2026-12-25）。
-- 署名修正後の Release ビルド（M12-3）は未実施のため、リリース版での解消は未確認である。根本原因は署名不備が最有力だが、TCC データベースを直接読めず（`unable to open database file`）、正常に署名した Release ビルドとの比較も未実施のため、完全確定ではない。
+- M12-3 で `release.sh` を修正し、一時ディレクトリで正しく ad-hoc 署名された Release ビルド（Universal 2）を作成・署名検証できた。ただし `/Applications` への置き換えと配置後の実機確認は未実施のため、リリース版での解消は未確認である。根本原因は署名不備が最有力だが、TCC データベースを直接読めず（`unable to open database file`）、署名を修正した Release 版の実機ログによる追試も未実施のため、完全確定ではない。
 
 ### 2.3 署名なし `/Applications` 版の実測ログ（2026-12-25）
 
@@ -74,7 +78,7 @@ macOS 版で Muse のタブを切り替えるたびに、マイク許可の確�
 - Apple TN3127 では、署名なしコードには Designated Requirement（DR）がなく、ad-hoc 署名の DR はビルド固有の CDHash に固定されるため、macOS がバージョン間の同一性を安定して追跡できないと説明されている。今回の署名なし版はバンドル署名のない linker-signed の実行ファイルであり、この状態と「1 回目の許可が同じ要求の 2 回目に再利用されない」「再起動後に許可が維持されない」という挙動は整合する。
 - 推測：TCC の許可レコードを実行中のコードに結び付けられず、同じ要求内でも再度確認が発生し、再起動後は許可が再利用されない。ただし、TCC データベースの直接確認や、署名を修正した Release ビルドでの再現・解消の確認は未実施であり、因果の完全確定には至っていない。
 
-補足：`.build/Build/Products/Debug/Polyphony.app` は M12-1 より前の 2026-12-24 22:49:40 の旧ビルドで、上記ログの起動対象ではない。2026-12-25 のユーザー確認は、M12-1 のソースを正しく ad-hoc 署名した `.build` の Debug ビルドで行われた。
+補足：`.build/Build/Products/Debug/Polyphony.app` は、2026-12-25 のユーザー確認時点では M12-1 の `.grant` 変更を含むソース変更（`Polyphony/MediaCapturePolicy.swift` の mtime 2026-12-24 22:49:32）の後にビルドされた Debug ビルド（実行ファイルの mtime 2026-12-24 22:49:40）であり、確認に使われた（M12-1 コミット `511c141` は 2026-12-25 09:20:43）。上記ログの起動対象である署名なしの `/Applications/Polyphony.app`（実行ファイル mtime 2026-12-25 09:22:17）とは別物である。現在の `.build` の Debug 成果物は M12-2 の回帰確認で再ビルド済み（実行ファイル mtime 2026-12-25 09:57:40）。
 
 ## 3. 実装
 
@@ -89,7 +93,18 @@ macOS 版で Muse のタブを切り替えるたびに、マイク許可の確�
 - `docs/SPEC.md` を v0.37 に更新した（F-31、§4.16、§6.2、§9、AC-58〜AC-60、§11.1、§12、§13 変更履歴）。
 - `docs/MEASURE-M12.md` を作成した。
 - `docs/PLAN-M12.md` を更新し、M12-2 完了、M12-3 承認済み・未着手を明記した。
-- M12-3 の `release.sh` 変更、`/Applications` の置き換え、push・PR 作成は行っていない。
+- M12-2 時点では、M12-3 の `release.sh` 変更、`/Applications` の置き換え、push・PR 作成は行っていない（M12-3 は §3.3 で実施）。
+
+### 3.3 M12-3 の変更内容
+
+- `release.sh` を案 a で修正した。
+  - `xcodebuild` から `CODE_SIGNING_ALLOWED=NO` / `CODE_SIGN_IDENTITY=""` / `DEVELOPMENT_TEAM=""` を外し、`project.yml` の `CODE_SIGN_IDENTITY: "-"` / Manual / team 空による ad-hoc 署名に任せた。
+  - `verify_signature()` を追加し、ビルド後（`SOURCE_APP`）と配置後（`TARGET_APP`）に検証するようにした。`codesign --verify --strict` が成功すること、`codesign -dvvv` で `Identifier=net.wizard-limit.polyphony`、`Info.plist entries=<数値>`（not bound でない）、`Sealed Resources version=<数値>`、`CDHash=<16進>`、`Signature=adhoc` があり、`linker-signed` を含まないことを確認する。不備時は失敗し、検証結果の要点をログに出す（秘密情報は含めない）。
+  - 既存の起動中チェック、既存アプリの退避、失敗時の新配置削除と退避アプリ復元、`.build/release` の終了時削除は維持した。
+- `docs/SPEC.md` を v0.38 に更新した（§5.7、§9、§11.1、§13 変更履歴。v0.37 の履歴は変更していない。AC は追加していない）。
+- `README.md` のローカルリリース節を、ad-hoc 署名と署名検証を行う実態に合わせて更新した。
+- `docs/PLAN-M12.md` の状態と M12-3 の実施内容を更新し、`docs/MEASURE-M12.md` に M12-3 の実測を追記した。あわせて M12-2 の旧ビルドに関する誤記を、確認した事実（§2.3 補足）に修正した。
+- `/Applications` の置き換え、配置後の実機確認、push・PR 作成は行っていない。
 
 ## 4. 単体テストで確認済みの項目
 
@@ -155,6 +170,61 @@ iOS（`.build/ios/Build/Products/Debug-iphoneos/Polyphony.app/Info.plist`）：
   "NSMicrophoneUsageDescription" => "Muse の音声通話でマイクを使用します。"
 ```
 
+### 5.4 M12-3 `release.sh` の一時ディレクトリ検証（2026-12-25）
+
+`/Applications/Polyphony.app` が起動中だったため、起動中チェックで既存アプリに触れないよう一時的な `pgrep` スタブ（常に終了コード 1）を PATH の先頭に置いた。配置先は `INSTALL_DIR` で一時ディレクトリを指定し、`/Applications` は指定していない。
+
+成功時（一時ディレクトリにダミーの既存 `Polyphony.app` を置いて実行）：
+
+```text
+** BUILD SUCCEEDED **
+アーキテクチャ: x86_64 arm64
+署名検証（ビルド成果物）: Identifier=net.wizard-limit.polyphony / Info.plist entries=24 / Sealed Resources version=2 rules=13 files=2 / CDHash=ccc7086e5734a08b90322bffd1b07d30164286fc / Signature=adhoc
+既存アプリを退避: <一時ディレクトリ>/.Polyphony.backup.<日時>.<PID>
+アプリを配置: <一時ディレクトリ>/Polyphony.app
+署名検証（配置後）: Identifier=net.wizard-limit.polyphony / Info.plist entries=24 / Sealed Resources version=2 rules=13 files=2 / CDHash=ccc7086e5734a08b90322bffd1b07d30164286fc / Signature=adhoc
+ad-hoc 署名済み / Universal 2 で配置しました。
+完了: <一時ディレクトリ>/Polyphony.app
+```
+
+- 終了コード 0。
+- `lipo -archs`：`x86_64 arm64`（Universal 2）。
+- `AppIcon.icns`：あり（61144 bytes）。
+- ダミー既存アプリのマーカーファイルは配置後に存在せず、置き換えを確認。
+- `codesign --verify --strict --verbose=2`：`valid on disk` / `satisfies its Designated Requirement`。
+- `codesign -dvvv`（配置後のアプリ）：
+  - `Identifier=net.wizard-limit.polyphony`
+  - `Format=app bundle with Mach-O universal (x86_64 arm64)`
+  - `CodeDirectory v=20400 size=3155 flags=0x2(adhoc) hashes=88+7 location=embedded`
+  - `CDHash=ccc7086e5734a08b90322bffd1b07d30164286fc`
+  - `Signature=adhoc`
+  - `Info.plist entries=24`（封入済み、not bound ではない）
+  - `Sealed Resources version=2 rules=13 files=2`
+  - `TeamIdentifier=not set`、`Internal requirements count=0 size=12`、`linker-signed` なし。
+- 成功時の退避先は残っておらず（0 件）、`.build/release` は削除済み。
+
+失敗時（配置後の確認で失敗させるため、配置済みアプリのパスに対する `lipo` 呼び出しだけを失敗させる一時ラッパーを PATH の先頭に置いて実行）：
+
+```text
+** BUILD SUCCEEDED **
+アーキテクチャ: x86_64 arm64
+署名検証（ビルド成果物）: Identifier=net.wizard-limit.polyphony / Info.plist entries=24 / Sealed Resources version=2 rules=13 files=2 / CDHash=ccc7086e5734a08b90322bffd1b07d30164286fc / Signature=adhoc
+既存アプリを退避: <一時ディレクトリ>/.Polyphony.backup.<日時>.<PID>
+アプリを配置: <一時ディレクトリ>/Polyphony.app
+エラー: 配置後の実行ファイルを確認できません。
+ロールバックしました: <一時ディレクトリ>/Polyphony.app
+リリースに失敗しました。derivedData を削除します。
+```
+
+- 終了コード 1。
+- 配置済みの新しいアプリは削除され、退避したダミー既存アプリが復元された（マーカーの内容 `dummy app to restore` を確認、`_CodeSignature` なし）。
+- 退避先は残っておらず（0 件）、`.build/release` は削除済み。
+- 検証用の一時ディレクトリとスタブ・ラッパーは削除済み（`/tmp/polyphony-m12-3-*` は 0 件）。
+
+`/Applications` の既存アプリは検証前後とも未変更：実行ファイル mtime は `2026-12-25 09:22:17` のまま、`codesign --verify --strict /Applications/Polyphony.app` は `code object is not signed at all` で失敗（署名なしのまま）。`/Applications` への配置は行っていない。
+
+M12-3 ではアプリ本体のコードを変更していないため、単体テストは M12-3 では再実行していない（最終実測は M12-2 の 200 件 / 0 失敗）。
+
 ## 6. 手動確認の結果
 
 確認済みと未確認を区別する。実施していない項目を実施済みにしない。
@@ -173,7 +243,7 @@ iOS（`.build/ios/Build/Products/Debug-iphoneos/Polyphony.app/Info.plist`）：
 | macOS のブラウザタブでマイクが許可されない | 未確認 | — |
 | macOS のポップアップ・第三者 iframe・既存機能（ファイル選択・HTML ダウンロード・タイトル更新・Enter 改行）への非影響 | 未確認 | — |
 | 正しく署名されたアプリを再ビルドした際に OS ダイアログが再表示されるか（ad-hoc 署名の CDHash 変化） | 未確認 | — |
-| 署名修正後の Release ビルドを `/Applications` に配置した際の挙動 | 未確認（M12-3 未実施） | — |
+| 署名修正後の Release ビルドを `/Applications` に配置した際の挙動 | 未確認（M12-3 で一時ディレクトリ検証済み。`/Applications` は未置換・承認待ち） | — |
 | iPhone 実機の `.grant` 変更後の権限ダイアログ・通話 | 未確認（M11 時点の `.prompt` では許可ダイアログ表示→許可→通話成功を確認済み 2026-12-24） | — |
 | iPhone 実機での拒否時・設定変更後の再試行・用途説明文言 | 未確認 | — |
 
@@ -181,14 +251,14 @@ iOS（`.build/ios/Build/Products/Debug-iphoneos/Polyphony.app/Info.plist`）：
 
 | AC | 状態 | 根拠・未確認の理由 |
 | --- | --- | --- |
-| AC-58（macOS の権限ダイアログと通話） | 一部確認済み | 正しく ad-hoc 署名した `.build` Debug ビルドで初回 1 回・許可後通話成功・再起動後なし・タブ切替なしをユーザー確認済み（2026-12-25）。署名なし `/Applications` 版では 2 回・非永続化を実測（2026-12-25）。署名修正後 Release、拒否時、設定変更後の再試行、用途説明文言、再ビルド後の再許可有無は未確認 |
+| AC-58（macOS の権限ダイアログと通話） | 一部確認済み | 正しく ad-hoc 署名した `.build` Debug ビルドで初回 1 回・許可後通話成功・再起動後なし・タブ切替なしをユーザー確認済み（2026-12-25）。署名なし `/Applications` 版では 2 回・非永続化を実測（2026-12-25）。署名修正後 Release は一時ディレクトリで署名検証済みだが、`/Applications` 配置後の実機挙動は未確認。拒否時、設定変更後の再試行、用途説明文言、再ビルド後の再許可有無は未確認 |
 | AC-59（iPhone 実機） | 一部確認済み | M11 時点の `.prompt` で、iPhone 実機の Muse アカウントタブに権限ダイアログが表示され、許可後に通話できることをユーザー確認済み（2026-12-24）。`.grant` 変更後の iPhone 実機、拒否時のエラー表示・クラッシュなし、設定変更後の再試行、用途説明文言は未確認 |
 | AC-60（範囲と回帰） | 一部確認済み | 生成 Info.plist の両方に `NSMicrophoneUsageDescription` があることを `plutil` で確認（macOS は `net.wizard-limit.polyphony`、iOS は `net.wizard-limit.polyphony.ios`）。`MediaCapturePolicyTests` で許可時 `.grant`・拒否時 `.deny` と範囲を確認。既存 193 件＋更新 7 件の計 200 件の単体テスト、macOS build / test、iOS build が成功（2026-12-25 再実行）。実機での拒否時、用途説明文言、ブラウザタブ・ポップアップ・第三者 iframe の非影響、iOS 実機の `.grant` 変更後は未確認 |
 
 ## 8. 残課題
 
-- **署名修正後の Release 版（M12-3）**：`release.sh` の署名無効オプションを外し、`project.yml` の ad-hoc 署名に任せる案 a が承認済み（2026-12-25）だが未実施。`/Applications` に配置した Release 版での初回 1 回・再起動後なし・タブ切替なし、および署名検証（Identifier、Info.plist 封入、Sealed Resources、CDHash）は未確認。`/Applications` の置き換えは M12-3 実装・一時ディレクトリ検証後に別途の明示承認が必要。
-- **二重プロンプトの根本原因の完全確定**：署名なし版のログ（`-67050`・別 CDHash・2 経路）と正しく署名した Debug ビルドの実機確認から署名不備が最有力だが、TCC データベースの直接確認や正常署名の Release ビルドでの追試はしていない。推測を実測として扱わない。
+- **署名修正後の Release 版（M12-3）**：`release.sh` の署名無効オプションを外し、`project.yml` の ad-hoc 署名に任せる案 a を実装し、一時ディレクトリで Release / Universal 2 のビルド、署名検証（Identifier、Info.plist 封入、Sealed Resources、CDHash、ad-hoc 署名）、退避、失敗時ロールバックを確認した（2026-12-25）。残る作業は `/Applications` への置き換えと、配置後の実機での初回 1 回・再起動後なし・タブ切替なしの確認。`/Applications` の置き換えはユーザーの明示承認を得てから行う。正常署名の Release 版での実機確認は未実施のため、二重プロンプト解消の実機確認も未確認。
+- **二重プロンプトの根本原因の完全確定**：署名なし版のログ（`-67050`・別 CDHash・2 経路）と正しく署名した Debug ビルドの実機確認から署名不備が最有力だが、TCC データベースの直接確認や正常署名の Release ビルドでの実機追試はしていない。推測を実測として扱わない。
 - **iOS 実機の `.grant` 変更後**：M11 の `.prompt` での確認（2026-12-24）はあるが、`.grant` 変更後の権限ダイアログ・通話・拒否・再試行は未確認。
 - **拒否・再試行・文言**：macOS / iOS とも拒否時のエラー表示・クラッシュなし、システム設定で許可に変えたあとの再試行、ダイアログの用途説明文言は未確認。
 - **非影響確認**：ブラウザタブ・ポップアップ・第三者 iframe のマイク拒否、ファイル選択・HTML ダウンロード・タイトル更新・Enter 改行などの既存機能への非影響は未確認。
@@ -204,4 +274,10 @@ xcodebuild -project Polyphony.xcodeproj -scheme Polyphony -destination 'platform
 xcodebuild -project Polyphony.xcodeproj -scheme PolyphonyIOS -destination "generic/platform=iOS" -derivedDataPath .build/ios CODE_SIGNING_ALLOWED=NO build
 plutil -p .build/Build/Products/Debug/Polyphony.app/Contents/Info.plist
 plutil -p .build/ios/Build/Products/Debug-iphoneos/Polyphony.app/Info.plist
+
+# M12-3 リリース検証（一時ディレクトリ。署名検証は release.sh 内でも実行）
+INSTALL_DIR=/tmp/polyphony-release ./release.sh
+lipo -archs /tmp/polyphony-release/Polyphony.app/Contents/MacOS/Polyphony
+codesign --verify --strict --verbose=2 /tmp/polyphony-release/Polyphony.app
+codesign -dvvv /tmp/polyphony-release/Polyphony.app
 ```

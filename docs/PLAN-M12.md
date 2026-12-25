@@ -1,10 +1,10 @@
 # M12 実装プラン：Muse タブ切替でマイクの確認ダイアログが繰り返し出る問題
 
-- 対象 SPEC：`docs/SPEC.md` v0.37（M12-3 で v0.38 に更新予定）
+- 対象 SPEC：`docs/SPEC.md` v0.38（M12-3 で更新済み）
 - 前提：M11 完了（`main` = `96f7c12`）。macOS 27、Xcode 27、Swift 6 言語モード、XcodeGen
 - 作成日：2026-12-24
-- 更新日：2026-12-25（M12-3 追加の計画案、実機確認結果の記録）
-- 状態：**M12-1 / M12-2 / M12-3 承認済み（M12-1 / M12-2 は 2026-12-24、M12-3 の追加は 2026-12-25）。M12-1 完了、M12-2 完了、M12-3 未着手**
+- 更新日：2026-12-25（M12-3 実装・一時ディレクトリ検証・仕様更新完了、`/Applications` の置き換えは承認待ち）
+- 状態：**M12-1 / M12-2 / M12-3 承認済み（M12-1 / M12-2 は 2026-12-24、M12-3 の追加は 2026-12-25）。M12-1 / M12-2 / M12-3 完了（M12-3 は一時ディレクトリ検証まで。`/Applications` の置き換えと実機確認は未実施・承認待ち）**
 - 作業ブランチ：`m12`（`main` = `96f7c12` から作成）
 - 関連資料：`docs/SPEC.md`、`docs/PLAN-M11.md`、`docs/MEASURE-M11.md`、`docs/MEASURE-M12.md`（M12-2 で作成）
 
@@ -102,7 +102,7 @@ M12-3 の終了時点で、次が言える状態にする。
   - macOS / iOS のビルド、既存テストの回帰確認、生成 Info.plist の再確認を行う。
   - macOS 実機（必要なら iPhone 実機）での手動確認をユーザーに依頼し、結果を記録する。
   - `M12-2: マイク許可の仕様更新と回帰確認` などでコミットする。
-- M12-3：リリースビルドの正しい署名（承認後に実施）。
+- M12-3：リリースビルドの正しい署名（実施済み。`/Applications` の置き換えは承認待ち）。
   - `release.sh` の Release ビルドから署名無効オプション（`CODE_SIGNING_ALLOWED=NO` / `CODE_SIGN_IDENTITY=""` / `DEVELOPMENT_TEAM=""`）を外し、`project.yml` の ad-hoc 署名（`CODE_SIGN_IDENTITY: "-"`）に任せる（§5.4 の案 a）。
   - ビルド後および配置後に署名検証（`codesign --verify`、`codesign -dvvv` の Identifier / Info.plist 封入 / Sealed Resources / CDHash）を追加し、署名が確認できなければ配置せず失敗させる。既存の退避・ロールバック処理は維持する。
   - 一時ディレクトリ（`INSTALL_DIR=/tmp/...`）で Universal 2・署名・退避・ロールバックを確認する。
@@ -168,7 +168,7 @@ M12-3 の終了時点で、次が言える状態にする。
 
 ### 5.4 リリースビルドの署名（M12-3）
 
-現行 `release.sh` は `xcodebuild` に `CODE_SIGNING_ALLOWED=NO` / `CODE_SIGN_IDENTITY=""` / `DEVELOPMENT_TEAM=""` を渡して Release をビルドするため、配置されるアプリバンドルは codesign されず、実行ファイルの linker-signed のみになる。M12-3 ではこの署名無効指定をやめ、バンドルを正しく ad-hoc 署名する。
+M12-3 前の `release.sh` は `xcodebuild` に `CODE_SIGNING_ALLOWED=NO` / `CODE_SIGN_IDENTITY=""` / `DEVELOPMENT_TEAM=""` を渡して Release をビルドするため、配置されるアプリバンドルは codesign されず、実行ファイルの linker-signed のみになる。M12-3 ではこの署名無効指定をやめ、バンドルを正しく ad-hoc 署名する（実施済み。§10.3）。
 
 #### 案の比較
 
@@ -354,20 +354,26 @@ M12-2 の後に、M12-3 で次を更新する。
 - 生成 Info.plist の再確認：macOS は Bundle ID `net.wizard-limit.polyphony`、iOS は `net.wizard-limit.polyphony.ios` で、両方に `NSMicrophoneUsageDescription` = 「Muse の音声通話でマイクを使用します。」が含まれることを `plutil -p` で確認した。
 - ユーザー実機確認（2026-12-25）を確認済みとして記録した。署名修正後の Release 版、iOS 実機の `.grant` 変更後、拒否時・設定変更後の再試行・用途説明文言・ブラウザタブ等の非影響は未確認のまま残る。
 
-#### M12-3（承認済み・未着手）
+#### M12-3（2026-12-25 完了。`/Applications` の置き換えと実機確認は未実施・承認待ち）
 
 - 2026-12-25 に追加計画と案 a（`release.sh` の署名無効オプションを外し、`project.yml` の ad-hoc 署名に任せる）が承認された。
-- 今回は M12-2 で停止し、M12-3 の `release.sh` 変更、SPEC v0.38、`docs/MEASURE-M12.md` への署名修正結果追記、`/Applications` の置き換えは行っていない。
-- 詳細は §5.4 と §6.4。実装・一時ディレクトリ検証後、`/Applications` への配置は改めてユーザーの明示承認を得てから行う。
+- `release.sh` を案 a で修正した。`xcodebuild` から `CODE_SIGNING_ALLOWED=NO` / `CODE_SIGN_IDENTITY=""` / `DEVELOPMENT_TEAM=""` を外し、`project.yml` の `CODE_SIGN_IDENTITY: "-"` / Manual / team 空による ad-hoc 署名に任せた。
+- ビルド後（`SOURCE_APP`）と配置後（`TARGET_APP`）に署名検証を追加した。`codesign --verify --strict` が成功し、`codesign -dvvv` で `Identifier=net.wizard-limit.polyphony`、Info.plist 封入（`Info.plist entries=...`、not bound でない）、`Sealed Resources version=...`、`CDHash=...`、`Signature=adhoc` を確認し、`linker-signed` が含まれる場合は失敗する。検証結果の要点をログに出力する。既存の退避・ロールバック・derivedData 削除は維持した。
+- 一時ディレクトリでの検証（`INSTALL_DIR=/tmp/...`）：
+  - 成功時：Release / Universal 2 のビルド成功、`lipo -archs` は `x86_64 arm64`、`AppIcon.icns` あり、`codesign --verify --strict` 成功。`codesign -dvvv` は `Identifier=net.wizard-limit.polyphony`、`Info.plist entries=24`、`Sealed Resources version=2 rules=13 files=2`、`CDHash=ccc7086e5734a08b90322bffd1b07d30164286fc`、`Signature=adhoc`、`flags=0x2(adhoc)`（linker-signed ではない）。既存のダミーアプリは退避後に置き換えられ、成功時に退避先は削除された。`.build/release` は削除された。
+  - 失敗時：配置後の確認で失敗するよう一時的な `lipo` ラッパーでシミュレーションし、終了コード 1、新しく配置したアプリの削除、退避したダミーアプリの復元（マーカーファイル確認）、退避先なし、`.build/release` 削除を確認した。
+  - `/Applications` の既存アプリは未置換（署名なしのまま、mtime も変化なし）。検証用の一時ディレクトリとラッパーは削除した。
+- `docs/SPEC.md` を v0.38 に更新し、README のローカルリリース節の署名記述を実態に合わせた。`docs/MEASURE-M12.md` に M12-3 の実測を追記した。
+- 未確認・未実施：`/Applications` の置き換え、配置後の `codesign` 再確認と実機での初回 1 回・再起動後なし・タブ切替なし、再ビルド時の再許可有無。`/Applications` の置き換えはユーザーの明示承認後に実施する。
 
-### 10.4 M12-3 の承認・確認事項（2026-12-25 承認）
+### 10.4 M12-3 の承認・確認事項（2026-12-25 承認、実装済み・配置待ち）
 
 1. **M12-3 の追加**：M12-2 の後に、`release.sh` の署名修正と検証、SPEC v0.38 更新、`docs/MEASURE-M12.md` 追記を 1 段階として追加する（承認済み）。
 2. **署名方法**：推奨案 a（`release.sh` の署名無効オプションを外し、`project.yml` の ad-hoc 署名に任せる）を採用する（承認済み）。案 b（手動 `codesign`）は案 a が実測で成立しない場合に相談する。
-3. **`/Applications` の置き換え**：実装と一時ディレクトリでの検証後、ユーザーの明示承認を得てから `./release.sh` を実行する。承認前には `/Applications/Polyphony.app` を変更しない（承認済み）。
+3. **`/Applications` の置き換え**：実装と一時ディレクトリでの検証は完了した（2026-12-25）。`/Applications` の置き換えはユーザーの明示承認を得てから `./release.sh` を実行する。承認前には `/Applications/Polyphony.app` を変更しない（承認済み・置き換え待ち）。
 4. **Apple Development 証明書**：今回の M12-3 では採用しない。再ビルド後も TCC を維持する将来の選択肢として §9.3 に記載し、Team / provisioning の確認後に別途判断する（承認済み）。
-5. **SPEC と README**：M12-3 で `docs/SPEC.md` を v0.38 に更新し、README のローカルリリース節の署名記述を合わせる。AC は追加しない（承認済み）。
-6. **未確認事項**：M12-3 の Release 版と `/Applications` 配置後の実機挙動（初回 1 回・再起動後なし・タブ切替なし）、再ビルド時の再許可有無は、実装後にユーザー確認を行う。
+5. **SPEC と README**：M12-3 で `docs/SPEC.md` を v0.38 に更新し、README のローカルリリース節の署名記述を合わせた。AC は追加していない（完了）。
+6. **未確認事項**：一時ディレクトリでの署名・Universal 2・退避・ロールバック検証は完了した。`/Applications` 配置後の実機挙動（初回 1 回・再起動後なし・タブ切替なし）、配置後の署名再確認、再ビルド時の再許可有無は未確認（配置後にユーザー確認）。
 
 ## 11. 報告時に確認する項目
 
